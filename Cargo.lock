@@ -61,6 +61,8 @@ name = "becomeimage-video"
 version = "0.1.0"
 dependencies = [
  "becomeimage-core",
+ "crossbeam-channel",
+ "parking_lot",
  "thiserror",
  "tracing",
 ]
