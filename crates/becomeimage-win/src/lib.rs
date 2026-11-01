@@ -26,7 +26,7 @@ pub use tray::{TrayCommand, TrayConfig, TrayEvent, TrayManager, TrayMenuItem};
 pub fn open_in_default_player(path: &std::path::Path) -> Result<(), std::io::Error> {
     #[cfg(windows)]
     {
-        let mut child = std::process::Command::new("powershell.exe")
+        let child = std::process::Command::new("powershell.exe")
             .args(&[
                 "-NoProfile",
                 "-WindowStyle",

@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 becomeimage-core = { path = "../becomeimage-core" }
+becomeimage-video = { path = "../becomeimage-video" }
 image = { version = "0.25", default-features = false, features = [
     "jpeg", "png", "gif", "webp", "bmp", "tiff", "tga", "ico", "pnm", "qoi", "hdr", "exr"
 ] }

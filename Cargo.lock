@@ -432,6 +432,7 @@ name = "becomeimage-codecs"
 version = "0.1.0"
 dependencies = [
  "becomeimage-core",
+ "becomeimage-video",
  "crossbeam-channel",
  "image",
  "parking_lot",
@@ -479,6 +480,7 @@ dependencies = [
  "parking_lot",
  "thiserror 2.0.21",
  "tracing",
+ "windows",
 ]
 
 [[package]]

@@ -159,10 +159,13 @@ impl VideoDecoderDriver for SimulatedDecoderDriver {
         let frame_ts = self.position;
         self.position += self.frame_duration;
 
-        // Produce a 4-pixel dummy RGBA buffer for lightweight simulated tests
-        let rgba = vec![
-            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
-        ];
+        let rgba = crate::generator::generate_animated_video_frame(
+            self.width,
+            self.height,
+            frame_ts,
+            self.total_duration.unwrap_or(Duration::from_secs(1800)),
+            "Simulated",
+        );
 
         Ok(Some(VideoFrame {
             width: self.width,
@@ -209,6 +212,28 @@ impl VideoPipeline {
     /// Creates a video pipeline with default configuration and simulated decoder driver.
     pub fn new(config: VideoPipelineConfig) -> Result<(Self, Receiver<VideoFrame>), VideoError> {
         Self::with_driver(config, SimulatedDecoderDriver::new())
+    }
+
+    /// Opens a video file using the native hardware driver on Windows (MFVideoFormat_RGB32),
+    /// or smooth animated fallback generator on non-Windows / fallback.
+    pub fn open_file(
+        path: impl AsRef<std::path::Path>,
+        config: VideoPipelineConfig,
+    ) -> Result<(Self, Receiver<VideoFrame>), VideoError> {
+        let path_ref = path.as_ref();
+        #[cfg(windows)]
+        {
+            match crate::wmf::WindowsMediaFoundationDriver::open(path_ref) {
+                Ok(driver) => return Self::with_driver(config, driver),
+                Err(e) => {
+                    warn!(error = %e, "Native Windows Media Foundation driver open failed, falling back to animated driver");
+                }
+            }
+        }
+        Self::with_driver(
+            config,
+            crate::fallback_driver::FallbackAnimatedDriver::new(Some(path_ref)),
+        )
     }
 
     /// Creates a video pipeline with a custom decoder driver.

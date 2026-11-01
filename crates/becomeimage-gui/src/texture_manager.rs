@@ -156,7 +156,35 @@ impl TextureManager {
                 return Some(handle);
             }
             MediaCategory::Video => {
-                // Procedural video card placeholder
+                if let Ok(thumb) = becomeimage_codecs::extract_video_poster(&item.path, quantized_size) {
+                    let record = ThumbnailRecord {
+                        width: thumb.width,
+                        height: thumb.height,
+                        orig_width: thumb.width,
+                        orig_height: thumb.height,
+                        rgba8: thumb.rgba8.clone(),
+                    };
+
+                    // Save to redb cache
+                    if let Some(db) = db_cache {
+                        let _ = db.insert(&item.path, item.modified_timestamp_secs, quantized_size, &record);
+                    }
+
+                    let color_image = ColorImage::from_rgba_unmultiplied(
+                        [thumb.width as usize, thumb.height as usize],
+                        &thumb.rgba8,
+                    );
+                    let handle = ctx.load_texture(
+                        format!("thumb_vid_{}_{}", item.path.display(), quantized_size),
+                        color_image,
+                        TextureOptions::LINEAR,
+                    );
+                    self.prune_if_needed();
+                    self.textures.insert(key, (item.modified_timestamp_secs, handle.clone()));
+                    return Some(handle);
+                }
+
+                // Fallback procedural video card
                 let handle = self.create_solid_badge_texture(ctx, [128, 128], Color32::from_rgb(0x28, 0x22, 0x3d));
                 self.textures.insert(key, (item.modified_timestamp_secs, handle.clone()));
                 return Some(handle);

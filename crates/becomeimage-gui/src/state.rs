@@ -32,6 +32,15 @@ pub struct DateGroup {
     pub items: Vec<usize>, // Indices into state.media_items
 }
 
+/// Active video playback session encapsulating background pipeline, frame channel, and texture.
+pub struct VideoPlaybackSession {
+    pub pipeline: becomeimage_video::VideoPipeline,
+    pub frame_rx: crossbeam_channel::Receiver<becomeimage_video::VideoFrame>,
+    pub current_frame_texture: Option<eframe::egui::TextureHandle>,
+    pub frame_size: [u32; 2],
+    pub duration: Duration,
+}
+
 pub struct AppState {
     pub view_mode: ViewMode,
     pub media_items: Vec<MediaItem>,
@@ -58,6 +67,7 @@ pub struct AppState {
     pub selected_item_metadata: Option<ImageMetadata>,
     pub is_playing: bool,
     pub playback_position: Duration,
+    pub video_session: Option<VideoPlaybackSession>,
 }
 
 impl AppState {
@@ -95,6 +105,7 @@ impl AppState {
             selected_item_metadata: None,
             is_playing: false,
             playback_position: Duration::ZERO,
+            video_session: None,
         };
 
         if let Some(ref last_dir) = state.settings.last_directory.clone() {
@@ -245,7 +256,27 @@ impl AppState {
             self.is_playing = false;
             self.playback_position = Duration::ZERO;
 
-            let path = &self.media_items[index].path;
+            let item = self.media_items[index].clone();
+            let path = &item.path;
+
+            if item.category == MediaCategory::Video {
+                let config = becomeimage_video::VideoPipelineConfig::default();
+                if let Ok((pipeline, frame_rx)) = becomeimage_video::VideoPipeline::open_file(path, config) {
+                    let duration = pipeline.duration().unwrap_or(Duration::from_secs(120));
+                    self.video_session = Some(VideoPlaybackSession {
+                        pipeline,
+                        frame_rx,
+                        current_frame_texture: None,
+                        frame_size: [1280, 720],
+                        duration,
+                    });
+                } else {
+                    self.video_session = None;
+                }
+            } else {
+                self.video_session = None;
+            }
+
             if let Ok(bytes) = std::fs::read(path) {
                 let ext = path.extension().and_then(|s| s.to_str());
                 self.selected_item_metadata = Some(MetadataExtractor::extract(&bytes, ext));
@@ -261,6 +292,7 @@ impl AppState {
         self.selected_item_metadata = None;
         self.is_playing = false;
         self.playback_position = Duration::ZERO;
+        self.video_session = None;
     }
 
     pub fn next_media(&mut self) {
@@ -284,6 +316,13 @@ impl AppState {
     /// Toggles play/pause state in the viewer.
     pub fn toggle_play_pause(&mut self) {
         self.is_playing = !self.is_playing;
+        if let Some(ref mut session) = self.video_session {
+            if self.is_playing {
+                let _ = session.pipeline.play();
+            } else {
+                let _ = session.pipeline.pause();
+            }
+        }
     }
 
     /// Moves to the previous media item, respecting automotive car-audio restart semantics.
@@ -337,6 +376,23 @@ impl AppState {
                 orig_width: decoded.width,
                 orig_height: decoded.height,
                 rgba8: decoded.rgba8,
+            };
+            if let Some(ref cache) = self.thumbnail_cache {
+                let _ = cache.insert(&item.path, item.modified_timestamp_secs, quantized_size, &record);
+            }
+            return Some(Arc::new(record));
+        }
+
+        // On cache miss, if it's a video, extract poster and store
+        if item.category == MediaCategory::Video
+            && let Ok(thumb) = becomeimage_codecs::extract_video_poster(&item.path, quantized_size)
+        {
+            let record = ThumbnailRecord {
+                width: thumb.width,
+                height: thumb.height,
+                orig_width: thumb.width,
+                orig_height: thumb.height,
+                rgba8: thumb.rgba8,
             };
             if let Some(ref cache) = self.thumbnail_cache {
                 let _ = cache.insert(&item.path, item.modified_timestamp_secs, quantized_size, &record);

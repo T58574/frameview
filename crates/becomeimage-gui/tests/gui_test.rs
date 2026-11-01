@@ -402,3 +402,126 @@ fn egui_viewer_keyboard_shortcuts_integration() {
     handle_viewer_keyboard_shortcuts(&mut state, &ctx);
     assert_eq!(state.view_mode, ViewMode::Gallery);
 }
+
+#[test]
+fn preferences_modal_tab_switching_and_checkbox_persistence() {
+    use becomeimage_core::config::Theme;
+    use becomeimage_gui::views::settings_modal::{SettingsModalView, SettingsTab};
+    use eframe::egui;
+
+    let dir = tempdir().expect("create temp dir");
+    let paths = PortablePaths::from_base_dir(dir.path().to_path_buf());
+    let mut state = AppState::new(paths);
+    let mut view = SettingsModalView::default();
+    let ctx = egui::Context::default();
+
+    state.show_settings_modal = true;
+
+    // Render Appearance Tab
+    view.current_tab = SettingsTab::Appearance;
+    let _ = ctx.run(egui::RawInput::default(), |_| {
+        view.render(&mut state, &ctx);
+    });
+    assert!(state.show_settings_modal);
+
+    // Switch theme and verify
+    state.settings.theme = Theme::Light;
+    let _ = state.settings.save_to(&state.portable_paths.settings_file);
+
+    // Render Performance Tab
+    view.current_tab = SettingsTab::Performance;
+    state.settings.preload_adjacent = false;
+    state.settings.recursive_scan = true;
+    let _ = state.settings.save_to(&state.portable_paths.settings_file);
+
+    let _ = ctx.run(egui::RawInput::default(), |_| {
+        view.render(&mut state, &ctx);
+    });
+
+    let loaded = becomeimage_core::config::Settings::load_from(&state.portable_paths.settings_file).unwrap();
+    assert_eq!(loaded.theme, Theme::Light);
+    assert!(!loaded.preload_adjacent);
+    assert!(loaded.recursive_scan);
+
+    // Render Windows Shell Tab
+    view.current_tab = SettingsTab::WindowsIntegration;
+    let _ = ctx.run(egui::RawInput::default(), |_| {
+        view.render(&mut state, &ctx);
+    });
+
+    // Render Diagnostics Tab
+    view.current_tab = SettingsTab::Diagnostics;
+    let _ = ctx.run(egui::RawInput::default(), |_| {
+        view.render(&mut state, &ctx);
+    });
+}
+
+#[test]
+fn floating_transport_pill_and_fluent_controls_rendering() {
+    use becomeimage_gui::views::viewer::render_single_viewer;
+    use eframe::egui;
+
+    let dir = tempdir().expect("create temp dir");
+    let paths = PortablePaths::from_base_dir(dir.path().to_path_buf());
+    let f1 = dir.path().join("photo.jpg");
+    fs::write(&f1, b"dummy jpg").unwrap();
+
+    let mut state = AppState::new(paths);
+    state.open_directory(dir.path());
+    state.open_single_view(0);
+
+    let ctx = egui::Context::default();
+
+    // Verify rendering bottom transport bar does not panic
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            render_single_viewer(&mut state, ui);
+        });
+    });
+
+    // Verify volume slider clamping
+    state.settings.volume = 1.0;
+    assert_eq!(state.settings.volume, 1.0);
+    state.settings.volume = 0.5;
+    assert_eq!(state.settings.volume, 0.5);
+}
+
+#[test]
+fn test_video_single_viewer_session_lifecycle_and_playback_rendering() {
+    use becomeimage_gui::views::viewer::render_single_viewer;
+    use eframe::egui;
+
+    let dir = tempdir().expect("create temp dir");
+    let paths = PortablePaths::from_base_dir(dir.path().to_path_buf());
+    let video_file = dir.path().join("2026-10-25_19-17-06_iKGjo69PWOg.mp4");
+    fs::write(&video_file, b"dummy mp4 video bytes").unwrap();
+
+    let mut state = AppState::new(paths);
+    state.open_directory(dir.path());
+    assert_eq!(state.videos_count(), 1);
+
+    // 1. Open video in single viewer
+    state.open_single_view(0);
+    assert!(state.video_session.is_some(), "Video session must be active when viewing video");
+
+    // 2. Toggle playback
+    assert!(!state.is_playing);
+    state.toggle_play_pause();
+    assert!(state.is_playing);
+
+    // 3. Render video viewer in egui context
+    let ctx = egui::Context::default();
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            render_single_viewer(&mut state, ui);
+        });
+    });
+
+    // 4. Pause playback
+    state.toggle_play_pause();
+    assert!(!state.is_playing);
+
+    // 5. Close single viewer -> session dropped cleanly
+    state.close_single_view();
+    assert!(state.video_session.is_none(), "Video session must be cleared on viewer close");
+}

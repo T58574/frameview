@@ -153,17 +153,20 @@ pub fn apply_fluent_dark_theme(ctx: &egui::Context, font_size: f32) {
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, FLUENT_TEXT_PRIMARY);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.inactive.bg_fill = FLUENT_CARD_DARK;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, FLUENT_TEXT_PRIMARY);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(0x2d, 0x2d, 0x2d);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, FLUENT_BORDER_DARK);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(2.0_f32, FLUENT_TEXT_PRIMARY);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.hovered.bg_fill = FLUENT_CARD_HOVER;
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0x55, 0x55, 0x55));
+    visuals.widgets.hovered.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.active.bg_fill = FLUENT_ACCENT_BLUE;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::BLACK);
-    visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, FLUENT_ACCENT_BLUE);
+    visuals.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::BLACK);
+    visuals.widgets.active.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.open.bg_fill = FLUENT_CARD_HOVER;
     visuals.widgets.open.corner_radius = CornerRadius::same(6);
@@ -196,17 +199,20 @@ pub fn apply_fluent_light_theme(ctx: &egui::Context, font_size: f32) {
     visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, FLUENT_TEXT_PRIMARY_LIGHT);
     visuals.widgets.noninteractive.corner_radius = CornerRadius::same(6);
 
-    visuals.widgets.inactive.bg_fill = FLUENT_CARD_LIGHT;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, FLUENT_TEXT_PRIMARY_LIGHT);
-    visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
+    visuals.widgets.inactive.bg_fill = Color32::from_rgb(0xf7, 0xf7, 0xf7);
+    visuals.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, FLUENT_BORDER_LIGHT);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(2.0_f32, FLUENT_TEXT_PRIMARY_LIGHT);
+    visuals.widgets.inactive.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.hovered.bg_fill = FLUENT_CARD_HOVER_LIGHT;
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, FLUENT_TEXT_PRIMARY_LIGHT);
-    visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
+    visuals.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, Color32::from_rgb(0xcc, 0xcc, 0xcc));
+    visuals.widgets.hovered.fg_stroke = Stroke::new(2.0_f32, FLUENT_TEXT_PRIMARY_LIGHT);
+    visuals.widgets.hovered.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.active.bg_fill = FLUENT_ACCENT_BLUE_LIGHT;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
-    visuals.widgets.active.corner_radius = CornerRadius::same(6);
+    visuals.widgets.active.bg_stroke = Stroke::new(1.0_f32, FLUENT_ACCENT_BLUE_LIGHT);
+    visuals.widgets.active.fg_stroke = Stroke::new(2.0_f32, Color32::WHITE);
+    visuals.widgets.active.corner_radius = CornerRadius::same(4);
 
     visuals.widgets.open.bg_fill = FLUENT_CARD_HOVER_LIGHT;
     visuals.widgets.open.corner_radius = CornerRadius::same(6);

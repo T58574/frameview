@@ -287,3 +287,51 @@ fn test_video_pipeline_watchdog_stall_triggers_fallback() {
     // Active backend must have fallen back to D3D11
     assert_eq!(pipeline.active_backend(), DecoderBackend::D3D11);
 }
+
+#[test]
+fn test_fallback_animated_driver_and_generator() {
+    use becomeimage_video::{generate_animated_video_frame, FallbackAnimatedDriver, VideoDecoderDriver};
+
+    // 1. Verify animated frame generation byte counts
+    let frame_rgba = generate_animated_video_frame(640, 360, Duration::from_secs(10), Duration::from_secs(120), "test.mp4");
+    assert_eq!(frame_rgba.len(), 640 * 360 * 4);
+
+    // 2. Verify fallback driver lifecycle
+    let mut driver = FallbackAnimatedDriver::new(None);
+    assert_eq!(driver.duration(), Some(Duration::from_secs(120)));
+
+    let frame1 = driver.decode_next_frame().expect("decode first frame").expect("frame 1");
+    assert_eq!(frame1.width, 1280);
+    assert_eq!(frame1.height, 720);
+    assert_eq!(frame1.rgba.len(), 1280 * 720 * 4);
+    assert_eq!(frame1.timestamp, Duration::ZERO);
+
+    let frame2 = driver.decode_next_frame().expect("decode second frame").expect("frame 2");
+    assert!(frame2.timestamp > frame1.timestamp);
+
+    // 3. Verify seek
+    driver.seek(Duration::from_secs(45)).expect("seek to 45s");
+    let frame_seek = driver.decode_next_frame().expect("decode seek frame").expect("frame after seek");
+    assert_eq!(frame_seek.timestamp, Duration::from_secs(45));
+}
+
+#[test]
+fn test_video_pipeline_open_file_and_playback() {
+    let dummy_path = std::path::Path::new("sample_test_video.mp4");
+    let config = VideoPipelineConfig::default();
+    let (pipeline, frame_rx) = VideoPipeline::open_file(dummy_path, config).expect("open file");
+
+    assert_eq!(pipeline.state(), PlaybackState::Stopped);
+    pipeline.play().expect("play");
+    thread::sleep(Duration::from_millis(60));
+    assert_eq!(pipeline.state(), PlaybackState::Playing);
+
+    let frame = frame_rx.recv_timeout(Duration::from_millis(500)).expect("receive decoded frame");
+    assert_eq!(frame.width, 1280);
+    assert_eq!(frame.height, 720);
+    assert_eq!(frame.rgba.len(), 1280 * 720 * 4);
+
+    pipeline.pause().expect("pause");
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(pipeline.state(), PlaybackState::Paused);
+}

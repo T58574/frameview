@@ -84,3 +84,34 @@ fn preload_buffer_proactively_caches_adjacent_items() {
     let cached3 = buffer.get_cached(&file3);
     assert!(cached3.is_some(), "Next image should be prefetched in preload buffer");
 }
+
+#[test]
+fn extracts_video_poster_with_procedural_fallback_and_caching() {
+    let dir = tempfile::tempdir().expect("create temp dir");
+    let video_file = dir.path().join("2026-10-25_19-17-06_iKGjo69PWOg.mp4");
+    std::fs::write(&video_file, b"dummy video bytes").expect("write dummy video");
+
+    let poster = becomeimage_codecs::extract_video_poster(&video_file, 256).expect("extract poster");
+    assert!(poster.width > 0);
+    assert!(poster.height > 0);
+    assert_eq!(poster.rgba8.len(), (poster.width as usize) * (poster.height as usize) * 4);
+    assert!(poster.width <= 256);
+    assert!(poster.height <= 256);
+
+    // Verify ThumbnailRecord creation and database caching
+    let record = becomeimage_codecs::ThumbnailRecord {
+        width: poster.width,
+        height: poster.height,
+        orig_width: poster.width,
+        orig_height: poster.height,
+        rgba8: poster.rgba8.clone(),
+    };
+    let cache_file = dir.path().join("thumb.db");
+    let cache = becomeimage_codecs::ThumbnailCache::open(&cache_file).expect("open cache");
+    cache.insert(&video_file, 1000, 256, &record).expect("insert record");
+
+    let retrieved = cache.get(&video_file, 1000, 256).expect("get cached record");
+    assert_eq!(retrieved.width, poster.width);
+    assert_eq!(retrieved.height, poster.height);
+    assert_eq!(retrieved.rgba8, poster.rgba8);
+}

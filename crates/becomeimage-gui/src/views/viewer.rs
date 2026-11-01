@@ -224,94 +224,149 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
         MediaCategory::Video => {
             ui.painter().rect_filled(viewport_rect, CornerRadius::ZERO, Color32::BLACK);
 
-            // 1. Render poster thumbnail if available
-            let maybe_poster = app.texture_manager.get_or_load_thumbnail(
-                ui.ctx(),
-                &item,
-                512,
-                &app.thumbnail_cache,
-            );
-            if let Some(texture) = maybe_poster {
-                let [tw, th] = texture.size();
-                let aspect = tw as f32 / (th as f32).max(1.0);
-                let poster_rect = fit_aspect_contain(viewport_rect.shrink(20.0), aspect);
-                ui.painter().image(
-                    texture.id(),
-                    poster_rect,
-                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
-                    Color32::from_white_alpha(190),
-                );
+            // 1. Poll decoded video frames from the active background pipeline
+            if let Some(ref mut session) = app.video_session {
+                let mut latest_frame = None;
+                while let Ok(frame) = session.frame_rx.try_recv() {
+                    latest_frame = Some(frame);
+                }
+
+                if let Some(frame) = latest_frame {
+                    app.playback_position = frame.timestamp;
+                    session.frame_size = [frame.width, frame.height];
+                    let color_image = egui::ColorImage::from_rgba_unmultiplied(
+                        [frame.width as usize, frame.height as usize],
+                        &frame.rgba,
+                    );
+                    match session.current_frame_texture {
+                        Some(ref mut handle) => {
+                            handle.set(color_image, egui::TextureOptions::LINEAR);
+                        }
+                        None => {
+                            let handle = ui.ctx().load_texture(
+                                "active_video_frame",
+                                color_image,
+                                egui::TextureOptions::LINEAR,
+                            );
+                            session.current_frame_texture = Some(handle);
+                        }
+                    }
+                }
             }
 
-            // 2. Center overlay controls
-            let center_area = Rect::from_center_size(viewport_rect.center(), vec2(360.0_f32, 220.0_f32));
-            ui.painter().rect_filled(center_area, CornerRadius::same(12), Color32::from_black_alpha(200));
+            // 2. Render dynamic video frame full-screen (aspect contain)
+            let maybe_video_texture = app
+                .video_session
+                .as_ref()
+                .and_then(|s| s.current_frame_texture.as_ref());
+
+            if let Some(texture) = maybe_video_texture {
+                let [tw, th] = texture.size();
+                let aspect = tw as f32 / (th as f32).max(1.0);
+                let video_rect = fit_aspect_contain(viewport_rect.shrink(8.0), aspect);
+                ui.painter().image(
+                    texture.id(),
+                    video_rect,
+                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
+                    Color32::WHITE,
+                );
+            } else {
+                // If dynamic texture is not yet decoded, render cached poster thumbnail as instant preview
+                let maybe_poster = app.texture_manager.get_or_load_thumbnail(
+                    ui.ctx(),
+                    &item,
+                    512,
+                    &app.thumbnail_cache,
+                );
+                if let Some(texture) = maybe_poster {
+                    let [tw, th] = texture.size();
+                    let aspect = tw as f32 / (th as f32).max(1.0);
+                    let poster_rect = fit_aspect_contain(viewport_rect.shrink(8.0), aspect);
+                    ui.painter().image(
+                        texture.id(),
+                        poster_rect,
+                        Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
+                        Color32::WHITE,
+                    );
+                }
+            }
+
+            // 3. Floating overlay player controls at bottom center (matching Windows 11 Photos)
+            let total_dur = app
+                .video_session
+                .as_ref()
+                .map(|s| s.duration)
+                .unwrap_or(Duration::from_secs(120));
+            let total_secs = total_dur.as_secs_f32().max(1.0);
+
+            let overlay_w = 560.0_f32.min(viewport_rect.width() - 32.0);
+            let overlay_h = 52.0_f32;
+            let overlay_pos = pos2(
+                viewport_rect.center().x - overlay_w * 0.5,
+                viewport_rect.max.y - overlay_h - 76.0,
+            );
+            let overlay_rect = Rect::from_min_size(overlay_pos, vec2(overlay_w, overlay_h));
+
+            let overlay_bg = if palette.is_dark {
+                Color32::from_black_alpha(205)
+            } else {
+                Color32::from_rgba_premultiplied(245, 245, 245, 220)
+            };
+            ui.painter().rect_filled(overlay_rect, CornerRadius::same(12), overlay_bg);
             ui.painter().rect_stroke(
-                center_area,
+                overlay_rect,
                 CornerRadius::same(12),
                 Stroke::new(1.0_f32, palette.border),
                 egui::StrokeKind::Inside,
             );
 
-            // Centered title and status
-            let title = path.file_name().and_then(|n| n.to_str()).unwrap_or("Video");
-            ui.painter().text(
-                center_area.center() - vec2(0.0_f32, 60.0_f32),
-                Align2::CENTER_CENTER,
-                format!("🎬 {title}"),
-                egui::FontId::proportional(16.0_f32),
-                palette.text_primary,
-            );
-
-            ui.painter().text(
-                center_area.center() - vec2(0.0_f32, 35.0_f32),
-                Align2::CENTER_CENTER,
-                "DirectX 12 / D3D11 Pipeline (500ms Watchdog Active)",
-                egui::FontId::proportional(11.0_f32),
-                palette.accent,
-            );
-
-            // Render interactive controls inside center_area
-            let control_rect = Rect::from_center_size(center_area.center() + vec2(0.0_f32, 25.0_f32), vec2(320.0_f32, 110.0_f32));
-            ui.allocate_new_ui(UiBuilder::new().max_rect(control_rect), |ui| {
-                ui.vertical_centered(|ui| {
-                    ui.horizontal(|ui| {
-                        let play_btn_text = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
-                        if ui.button(RichText::new(play_btn_text).size(15.0_f32).strong()).clicked() {
-                            app.toggle_play_pause();
-                        }
-
-                        if ui.button(RichText::new("↗ Open in Windows Player").size(13.0_f32)).clicked() {
-                            let _ = becomeimage_win::open_in_default_player(&path);
-                        }
-                    });
-
-                    ui.add_space(8.0_f32);
-
-                    // Scrubber slider
-                    let total_secs = 120.0_f32; // Default 2 minutes
-                    let mut pos_secs = app.playback_position.as_secs_f32();
-                    if ui.add(egui::Slider::new(&mut pos_secs, 0.0_f32..=total_secs).show_value(false)).changed() {
-                        app.playback_position = Duration::from_secs_f32(pos_secs);
+            let inner_rect = overlay_rect.shrink(8.0);
+            ui.allocate_new_ui(UiBuilder::new().max_rect(inner_rect), |ui| {
+                ui.horizontal_centered(|ui| {
+                    let play_label = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
+                    if ui.button(RichText::new(play_label).size(13.0_f32).strong()).clicked() {
+                        app.toggle_play_pause();
                     }
 
-                    let cur_str = format!("{:02}:{:02}", (pos_secs as u64) / 60, (pos_secs as u64) % 60);
+                    let cur_secs = app.playback_position.as_secs_f32();
+                    let cur_str = format!("{:02}:{:02}", (cur_secs as u64) / 60, (cur_secs as u64) % 60);
                     let tot_str = format!("{:02}:{:02}", (total_secs as u64) / 60, (total_secs as u64) % 60);
-                    ui.label(
-                        RichText::new(format!("{cur_str} / {tot_str}"))
-                            .size(12.0_f32)
-                            .color(palette.text_muted),
+
+                    ui.label(RichText::new(cur_str).size(12.0_f32).color(palette.text_primary));
+
+                    // Interactive scrubber slider
+                    let mut seek_secs = cur_secs;
+                    let slider_resp = ui.add(
+                        egui::Slider::new(&mut seek_secs, 0.0_f32..=total_secs)
+                            .show_value(false)
                     );
+                    if slider_resp.changed() {
+                        let new_pos = Duration::from_secs_f32(seek_secs);
+                        app.playback_position = new_pos;
+                        if let Some(ref mut session) = app.video_session {
+                            let _ = session.pipeline.seek(new_pos);
+                        }
+                    }
+
+                    ui.label(RichText::new(tot_str).size(12.0_f32).color(palette.text_muted));
+
+                    if ui.button(RichText::new("↗ Windows Player").size(11.0_f32)).clicked() {
+                        let _ = becomeimage_win::open_in_default_player(&path);
+                    }
+
+                    if let Some(ref session) = app.video_session {
+                        let backend_tag = format!("⚡ {}", session.pipeline.active_backend());
+                        ui.label(
+                            RichText::new(backend_tag)
+                                .size(11.0_f32)
+                                .color(palette.accent),
+                        );
+                    }
                 });
             });
 
-            // Advance playback position if playing
+            // 4. Request continuous repaint while video is actively playing
             if app.is_playing {
-                app.playback_position += Duration::from_millis(33);
-                if app.playback_position >= Duration::from_secs(120) {
-                    app.playback_position = Duration::ZERO;
-                    app.is_playing = false;
-                }
                 ui.ctx().request_repaint();
             }
         }
@@ -391,30 +446,64 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
                 egui::StrokeKind::Inside,
             );
 
-            ui.add_space(16.0);
+            ui.add_space(16.0_f32);
 
-            // Car-Audio Previous Button
-            if ui.button(RichText::new("⏮ Previous").strong()).clicked() {
-                app.prev_media_car_audio();
-            }
+            // Transport buttons with clean Fluent styling (transparent background, smooth hover highlight, rounded 6px)
+            ui.scope(|ui| {
+                let visuals = &mut ui.style_mut().visuals;
+                visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+                visuals.widgets.inactive.bg_fill = Color32::TRANSPARENT;
+                visuals.widgets.inactive.bg_stroke = Stroke::NONE;
+                visuals.widgets.inactive.corner_radius = CornerRadius::same(6);
 
-            ui.add_space(12.0);
-            let play_label = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
-            if ui.button(RichText::new(play_label).strong()).clicked() {
-                app.toggle_play_pause();
-            }
+                visuals.widgets.hovered.weak_bg_fill = palette.card_hover;
+                visuals.widgets.hovered.bg_fill = palette.card_hover;
+                visuals.widgets.hovered.bg_stroke = Stroke::NONE;
+                visuals.widgets.hovered.corner_radius = CornerRadius::same(6);
 
-            ui.add_space(12.0);
-            if ui.button(RichText::new("⏭ Next").strong()).clicked() {
-                app.next_media();
-            }
+                visuals.widgets.active.weak_bg_fill = palette.card_active;
+                visuals.widgets.active.bg_fill = palette.card_active;
+                visuals.widgets.active.bg_stroke = Stroke::NONE;
+                visuals.widgets.active.corner_radius = CornerRadius::same(6);
 
-            ui.add_space(16.0);
+                // Car-Audio Previous Button
+                if ui
+                    .button(RichText::new("⏮ Previous").strong().color(palette.text_primary))
+                    .clicked()
+                {
+                    app.prev_media_car_audio();
+                }
+
+                ui.add_space(8.0_f32);
+                let play_label = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
+                if ui
+                    .button(RichText::new(play_label).strong().color(palette.text_primary))
+                    .clicked()
+                {
+                    app.toggle_play_pause();
+                }
+
+                ui.add_space(8.0_f32);
+                if ui
+                    .button(RichText::new("⏭ Next").strong().color(palette.text_primary))
+                    .clicked()
+                {
+                    app.next_media();
+                }
+            });
+
+            ui.add_space(14.0_f32);
+
+            // Dedicated volume slider with margin before speaker icon
+            ui.spacing_mut().slider_width = 85.0_f32;
             ui.add(
                 egui::Slider::new(&mut app.settings.volume, 0.0..=1.0)
-                    .show_value(false)
-                    .text("🔊"),
+                    .show_value(false),
             );
+
+            ui.add_space(8.0_f32);
+            ui.label(RichText::new("🔊").size(14.0_f32).color(palette.text_primary));
+            ui.add_space(16.0_f32);
         });
     });
 }

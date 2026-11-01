@@ -4,7 +4,7 @@ use becomeimage_core::config::Theme;
 use becomeimage_win::registry::FileAssociationManager;
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, Frame, Layout, Margin, Rect, RichText,
-    ScrollArea, Stroke, Vec2, Window,
+    Stroke, Vec2, Window,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,9 +46,9 @@ impl SettingsModalView {
         Window::new("⚙ Preferences")
             .open(&mut is_open)
             .collapsible(false)
-            .resizable(false)
-            .default_size(Vec2::new(640.0_f32, 480.0_f32))
-            .fixed_size(Vec2::new(640.0_f32, 480.0_f32))
+            .resizable(true)
+            .default_size(Vec2::new(720.0_f32, 520.0_f32))
+            .min_size(Vec2::new(680.0_f32, 480.0_f32))
             .pivot(Align2::CENTER_CENTER)
             .default_pos(ctx.screen_rect().center())
             .show(ctx, |ui| {
@@ -121,38 +121,43 @@ impl SettingsModalView {
                         |ui| {
                             // Bottom Action Bar pinned to bottom
                             ui.with_layout(Layout::bottom_up(Align::Max), |ui| {
-                                ui.add_space(6.0_f32);
+                                ui.add_space(8.0_f32);
                                 ui.horizontal(|ui| {
-                                    if ui
-                                        .button(RichText::new("  Close  ").size(13.0_f32).strong())
-                                        .clicked()
-                                    {
+                                    let close_btn = egui::Button::new(
+                                        RichText::new("Close")
+                                            .size(13.0_f32)
+                                            .strong()
+                                            .color(palette.text_primary),
+                                    )
+                                    .fill(palette.card_hover)
+                                    .stroke(Stroke::new(1.0_f32, palette.border))
+                                    .corner_radius(CornerRadius::same(6))
+                                    .min_size(Vec2::new(84.0_f32, 30.0_f32));
+
+                                    if ui.add(close_btn).clicked() {
                                         app.show_settings_modal = false;
                                     }
                                 });
-                                ui.add_space(4.0_f32);
+                                ui.add_space(6.0_f32);
                                 ui.separator();
+                                ui.add_space(10.0_f32);
 
-                                // Active tab content fills remaining space with smooth scrolling
+                                // Active tab content fills remaining space with breathing room
                                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                                    ScrollArea::vertical()
-                                        .auto_shrink([false, false])
-                                        .show(ui, |ui| {
-                                            match self.current_tab {
-                                                SettingsTab::Appearance => {
-                                                    self.render_appearance_tab(app, ui, &palette);
-                                                }
-                                                SettingsTab::Performance => {
-                                                    self.render_performance_tab(app, ui, &palette);
-                                                }
-                                                SettingsTab::WindowsIntegration => {
-                                                    self.render_windows_tab(app, ui, &palette);
-                                                }
-                                                SettingsTab::Diagnostics => {
-                                                    self.render_diagnostics_tab(app, ui, &palette);
-                                                }
-                                            }
-                                        });
+                                    match self.current_tab {
+                                        SettingsTab::Appearance => {
+                                            self.render_appearance_tab(app, ui, &palette);
+                                        }
+                                        SettingsTab::Performance => {
+                                            self.render_performance_tab(app, ui, &palette);
+                                        }
+                                        SettingsTab::WindowsIntegration => {
+                                            self.render_windows_tab(app, ui, &palette);
+                                        }
+                                        SettingsTab::Diagnostics => {
+                                            self.render_diagnostics_tab(app, ui, &palette);
+                                        }
+                                    }
                                 });
                             });
                         },
@@ -169,8 +174,17 @@ impl SettingsModalView {
         ui: &mut egui::Ui,
         palette: &FluentPalette,
     ) {
-        ui.heading(RichText::new("Appearance & Visuals").size(18.0_f32).strong().color(palette.text_primary));
-        ui.label(RichText::new("Customize the theme and interface font scaling").size(12.0_f32).color(palette.text_muted));
+        ui.heading(
+            RichText::new("Appearance & Visuals")
+                .size(18.0_f32)
+                .strong()
+                .color(palette.text_primary),
+        );
+        ui.label(
+            RichText::new("Customize the theme and interface font scaling")
+                .size(12.0_f32)
+                .color(palette.text_muted),
+        );
         ui.add_space(10.0_f32);
 
         // Card 1: Theme Engine
@@ -183,49 +197,39 @@ impl SettingsModalView {
             );
             ui.add_space(10.0_f32);
 
-            // Styled button row
+            // Single clean Fluent segmented control row
             ui.horizontal(|ui| {
                 let themes = [
-                    (Theme::Dark, "🌙  Dark"),
-                    (Theme::Light, "☀️  Light"),
-                    (Theme::System, "💻  System"),
+                    (Theme::Dark, "🌙 Dark"),
+                    (Theme::Light, "☀ Light"),
+                    (Theme::System, "💻 System"),
                 ];
 
                 for (theme_opt, label) in themes {
                     let is_selected = app.settings.theme == theme_opt;
-                    let (stroke_color, text_color) = if is_selected {
-                        (palette.accent, palette.accent)
+                    let (stroke_color, text_color, fill_color) = if is_selected {
+                        (palette.accent, palette.accent, palette.card_active)
                     } else {
-                        (palette.border, palette.text_primary)
+                        (palette.border, palette.text_primary, palette.card_bg)
                     };
 
                     let btn_resp = ui.add(
-                        egui::Button::new(RichText::new(label).strong().color(text_color))
-                            .stroke(Stroke::new(if is_selected { 1.5_f32 } else { 1.0_f32 }, stroke_color))
-                            .corner_radius(CornerRadius::same(6)),
+                        egui::Button::new(
+                            RichText::new(label)
+                                .size(13.0_f32)
+                                .strong()
+                                .color(text_color),
+                        )
+                        .fill(fill_color)
+                        .stroke(Stroke::new(if is_selected { 1.5_f32 } else { 1.0_f32 }, stroke_color))
+                        .corner_radius(CornerRadius::same(6))
+                        .min_size(Vec2::new(104.0_f32, 32.0_f32)),
                     );
 
                     if btn_resp.clicked() && app.settings.theme != theme_opt {
                         app.settings.theme = theme_opt;
                         let _ = app.settings.save_to(&app.portable_paths.settings_file);
                     }
-                }
-            });
-
-            ui.add_space(8.0_f32);
-
-            // Radio options for accessibility & explicit feedback
-            ui.horizontal(|ui| {
-                if ui.radio_value(&mut app.settings.theme, Theme::Dark, "Dark").clicked() {
-                    let _ = app.settings.save_to(&app.portable_paths.settings_file);
-                }
-                ui.add_space(8.0_f32);
-                if ui.radio_value(&mut app.settings.theme, Theme::Light, "Light").clicked() {
-                    let _ = app.settings.save_to(&app.portable_paths.settings_file);
-                }
-                ui.add_space(8.0_f32);
-                if ui.radio_value(&mut app.settings.theme, Theme::System, "System (Follow OS)").clicked() {
-                    let _ = app.settings.save_to(&app.portable_paths.settings_file);
                 }
             });
         });
@@ -278,51 +282,51 @@ impl SettingsModalView {
         ui: &mut egui::Ui,
         palette: &FluentPalette,
     ) {
-        ui.heading(RichText::new("Performance & Background Workers").size(18.0_f32).strong().color(palette.text_primary));
-        ui.label(RichText::new("Configure multi-threaded decoding and system resource caching").size(12.0_f32).color(palette.text_muted));
+        ui.heading(
+            RichText::new("Performance & Background Workers")
+                .size(18.0_f32)
+                .strong()
+                .color(palette.text_primary),
+        );
+        ui.label(
+            RichText::new("Configure multi-threaded decoding and system resource caching")
+                .size(12.0_f32)
+                .color(palette.text_muted),
+        );
         ui.add_space(10.0_f32);
 
         render_fluent_card(ui, palette, |ui| {
-            let preload_checkbox = ui.checkbox(
+            if render_fluent_checkbox_item(
+                ui,
+                palette,
                 &mut app.settings.preload_adjacent,
-                RichText::new("Preload adjacent images in background").strong(),
-            );
-            ui.label(
-                RichText::new("Pre-decodes next and previous images asynchronously into RAM for instant switching.")
-                    .size(12.0_f32)
-                    .color(palette.text_muted),
-            );
-            if preload_checkbox.changed() {
+                "Preload adjacent images in background",
+                "Pre-decodes next and previous images asynchronously into RAM for instant switching.",
+            ) {
                 let _ = app.settings.save_to(&app.portable_paths.settings_file);
             }
 
-            ui.add_space(12.0_f32);
+            ui.add_space(14.0_f32);
 
-            let recursive_checkbox = ui.checkbox(
+            if render_fluent_checkbox_item(
+                ui,
+                palette,
                 &mut app.settings.recursive_scan,
-                RichText::new("Recursive folder scanning").strong(),
-            );
-            ui.label(
-                RichText::new("Scans all child directories when opening a folder in the gallery.")
-                    .size(12.0_f32)
-                    .color(palette.text_muted),
-            );
-            if recursive_checkbox.changed() {
+                "Recursive folder scanning",
+                "Scans all child directories when opening a folder in the gallery.",
+            ) {
                 let _ = app.settings.save_to(&app.portable_paths.settings_file);
             }
 
-            ui.add_space(12.0_f32);
+            ui.add_space(14.0_f32);
 
-            let tray_checkbox = ui.checkbox(
+            if render_fluent_checkbox_item(
+                ui,
+                palette,
                 &mut app.settings.minimize_to_tray_on_close,
-                RichText::new("Minimize to system tray on window close").strong(),
-            );
-            ui.label(
-                RichText::new("Leaves BecomeImage running in the Windows taskbar notification area.")
-                    .size(12.0_f32)
-                    .color(palette.text_muted),
-            );
-            if tray_checkbox.changed() {
+                "Minimize to system tray on window close",
+                "Leaves BecomeImage running in the Windows taskbar notification area.",
+            ) {
                 let _ = app.settings.save_to(&app.portable_paths.settings_file);
             }
         });
@@ -334,21 +338,49 @@ impl SettingsModalView {
         ui: &mut egui::Ui,
         palette: &FluentPalette,
     ) {
-        ui.heading(RichText::new("Windows Shell Integration").size(18.0_f32).strong().color(palette.text_primary));
-        ui.label(RichText::new("Configure file associations and shell integration under Current User (HKCU)").size(12.0_f32).color(palette.text_muted));
+        ui.heading(
+            RichText::new("Windows Shell Integration")
+                .size(18.0_f32)
+                .strong()
+                .color(palette.text_primary),
+        );
+        ui.label(
+            RichText::new("Configure file associations and shell integration under Current User (HKCU)")
+                .size(12.0_f32)
+                .color(palette.text_muted),
+        );
         ui.add_space(10.0_f32);
 
         render_fluent_card(ui, palette, |ui| {
-            ui.label(RichText::new("File Type Associations (HKCU)").strong().color(palette.text_primary));
+            ui.label(
+                RichText::new("File Type Associations (HKCU)")
+                    .strong()
+                    .color(palette.text_primary),
+            );
             ui.label(
                 RichText::new("Registers image/media extensions without requiring administrator privileges.")
                     .size(12.0_f32)
                     .color(palette.text_muted),
             );
-            ui.add_space(12.0_f32);
+            ui.add_space(14.0_f32);
 
             ui.horizontal(|ui| {
-                if ui.button(RichText::new("Register as Recommended Viewer (HKCU)").strong()).clicked() {
+                let primary_fg = if palette.is_dark {
+                    Color32::BLACK
+                } else {
+                    Color32::WHITE
+                };
+
+                let primary_btn = egui::Button::new(
+                    RichText::new("Register as Recommended Viewer (HKCU)")
+                        .strong()
+                        .color(primary_fg),
+                )
+                .fill(palette.accent)
+                .corner_radius(CornerRadius::same(6))
+                .min_size(Vec2::new(0.0_f32, 32.0_f32));
+
+                if ui.add(primary_btn).clicked() {
                     let manager = FileAssociationManager::new(
                         becomeimage_core::PortablePaths::discover_executable_dir().join("becomeimage.exe"),
                     );
@@ -361,7 +393,16 @@ impl SettingsModalView {
 
                 ui.add_space(8.0_f32);
 
-                if ui.button("Clean Unregister All HKCU Entries").clicked() {
+                let secondary_btn = egui::Button::new(
+                    RichText::new("Clean Unregister All HKCU Entries")
+                        .color(palette.text_primary),
+                )
+                .fill(palette.card_hover)
+                .stroke(Stroke::new(1.0_f32, palette.border))
+                .corner_radius(CornerRadius::same(6))
+                .min_size(Vec2::new(0.0_f32, 32.0_f32));
+
+                if ui.add(secondary_btn).clicked() {
                     let manager = FileAssociationManager::new(
                         becomeimage_core::PortablePaths::discover_executable_dir().join("becomeimage.exe"),
                     );
@@ -393,12 +434,25 @@ impl SettingsModalView {
         ui: &mut egui::Ui,
         palette: &FluentPalette,
     ) {
-        ui.heading(RichText::new("Diagnostics & Crash Reports").size(18.0_f32).strong().color(palette.text_primary));
-        ui.label(RichText::new("Application storage paths and system environment state").size(12.0_f32).color(palette.text_muted));
+        ui.heading(
+            RichText::new("Diagnostics & Crash Reports")
+                .size(18.0_f32)
+                .strong()
+                .color(palette.text_primary),
+        );
+        ui.label(
+            RichText::new("Application storage paths and system environment state")
+                .size(12.0_f32)
+                .color(palette.text_muted),
+        );
         ui.add_space(10.0_f32);
 
         render_fluent_card(ui, palette, |ui| {
-            ui.label(RichText::new("Portable Storage Paths").strong().color(palette.text_primary));
+            ui.label(
+                RichText::new("Portable Storage Paths")
+                    .strong()
+                    .color(palette.text_primary),
+            );
             ui.add_space(6.0_f32);
 
             ui.monospace(format!("Settings:      {}", app.portable_paths.settings_file.display()));
@@ -407,7 +461,17 @@ impl SettingsModalView {
 
             ui.add_space(12.0_f32);
 
-            if ui.button(RichText::new("📋 Copy Diagnostics to Clipboard").strong()).clicked() {
+            let copy_btn = egui::Button::new(
+                RichText::new("📋 Copy Diagnostics to Clipboard")
+                    .strong()
+                    .color(palette.text_primary),
+            )
+            .fill(palette.card_hover)
+            .stroke(Stroke::new(1.0_f32, palette.border))
+            .corner_radius(CornerRadius::same(6))
+            .min_size(Vec2::new(0.0_f32, 32.0_f32));
+
+            if ui.add(copy_btn).clicked() {
                 let diag = format!(
                     "BecomeImage Diagnostics\nItems loaded: {}\nTheme: {:?}\nBase Font Size: {} px\nVolume: {}\nPortable base: {}",
                     app.media_items.len(),
@@ -426,6 +490,28 @@ impl SettingsModalView {
             }
         });
     }
+}
+
+fn render_fluent_checkbox_item(
+    ui: &mut egui::Ui,
+    palette: &FluentPalette,
+    value: &mut bool,
+    title: &str,
+    description: &str,
+) -> bool {
+    let cb = ui.checkbox(
+        value,
+        RichText::new(title).strong().color(palette.text_primary),
+    );
+    ui.horizontal(|ui| {
+        ui.add_space(24.0_f32);
+        ui.label(
+            RichText::new(description)
+                .size(12.0_f32)
+                .color(palette.text_muted),
+        );
+    });
+    cb.changed()
 }
 
 fn render_tab_button(

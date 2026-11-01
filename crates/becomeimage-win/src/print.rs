@@ -137,7 +137,7 @@ pub fn default_command_runner(executable: &str, args: &[String]) -> Result<(), P
             return Ok(());
         }
 
-        let mut child = std::process::Command::new(executable)
+        let child = std::process::Command::new(executable)
             .args(args)
             .spawn()
             .map_err(|e| PrintError::ExecutionFailed(format!("Failed to spawn {}: {e}", executable)))?;
