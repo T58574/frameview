@@ -1,6 +1,6 @@
 # BecomeImage
 
-High-performance native Windows media viewer and gallery built in Rust with hardware acceleration, advanced image and video decoding, background audio playback, and shell integration.
+High-performance native Windows media viewer and gallery built in Rust with hardware acceleration, advanced image, audio and video playback, and shell integration.
 
 ## Language
 
@@ -11,7 +11,7 @@ The primary catalog view displaying grouped media thumbnails with a timeline scr
 _Avoid_: Photo grid, album browser
 
 **Single Viewer (SIV)**:
-The dedicated view mode for inspect-and-navigate inspection of a single image or video stream with zoom, pan, and preloading.
+The dedicated view mode for inspect-and-navigate inspection of a single image, video stream, or audio file with zoom, pan, and preloading.
 _Avoid_: Fullscreen preview, lightbox, detail view
 
 **Timeline Scrubber**:
@@ -28,11 +28,11 @@ _Avoid_: Memory cache, image queue
 The prioritized video decoding sequence (D3D12 → D3D11 → CUDA → CPU) with watchdog timeouts preventing UI hangs on corrupted media.
 _Avoid_: Player fallback, codec switch
 
-### Audio & System
+**Audio Player**:
+The in-viewer playback engine displaying track album art or waveform, featuring specialized audio device auto-reconnection and car-audio track navigation logic.
+_Avoid_: Background daemon, BGM player
 
-**Background Player**:
-The integrated music playback engine featuring specialized audio device auto-reconnection and car-audio track navigation logic.
-_Avoid_: BGM player, sound engine
+### System & Integration
 
 **Shell Integration**:
 Windows-specific integration subsystem providing "Open With" file associations via per-user registry, system tray daemon, and OS print wizard invocation without elevation.
