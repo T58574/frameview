@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 use tempfile::tempdir;
 
 use becomeimage_win::{
-    CrashReport, FileAssociationManager, PrintMethod, RegistryError, SystemEnvironment,
+    CrashReport, FileAssociationManager, PrintError, PrintMethod, RegistryError, SystemEnvironment,
     TrayCommand, TrayConfig, TrayEvent, TrayManager, copy_to_clipboard, format_print_command,
     format_rundll32_command, format_shellexecute_command, invoke_print_wizard,
-    validate_hkcu_only,
+    invoke_print_wizard_with_runner, validate_hkcu_only,
 };
 
 #[test]
@@ -277,9 +277,23 @@ fn test_print_wizard_command_formatting() {
     let cmd5 = format_print_command(img_path, None, PrintMethod::Rundll32);
     assert_eq!(cmd5.method, PrintMethod::Rundll32);
 
-    // Invocation dry-run (on Linux / non-windows test)
+    // Invocation with non-existent file must safely return FileNotFound across all platforms
     let invoke_res = invoke_print_wizard(&cmd1);
-    assert!(invoke_res.is_ok());
+    assert!(matches!(invoke_res, Err(PrintError::FileNotFound(_))));
+
+    // Invocation with existing file using test runner mock
+    let temp_file = tempfile::NamedTempFile::new().expect("create temp file");
+    let cmd_real = format_rundll32_command(temp_file.path(), None);
+    let mut executed = false;
+    let invoke_ok = invoke_print_wizard_with_runner(&cmd_real, |exe, args| {
+        assert_eq!(exe, "rundll32.exe");
+        assert_eq!(args[0], "shimgvw.dll,ImageView_PrintTo");
+        assert_eq!(args[1], temp_file.path().to_string_lossy().as_ref());
+        executed = true;
+        Ok(())
+    });
+    assert!(invoke_ok.is_ok());
+    assert!(executed);
 }
 
 #[test]

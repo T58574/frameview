@@ -128,21 +128,19 @@ pub fn format_print_command(
     }
 }
 
-/// Launches the Windows Print Wizard.
-pub fn invoke_print_wizard(cmd: &PrintWizardCommand) -> Result<(), PrintError> {
-    if !cmd.target_file.exists() && !cmd.target_file.as_os_str().is_empty() {
-        // If file definitely does not exist on disk, return error early
-        // (allows virtual/in-memory test paths if caller desires, but warns on non-existent real paths)
-        #[cfg(windows)]
-        return Err(PrintError::FileNotFound(cmd.target_file.clone()));
-    }
-
+/// Default process runner for Windows print commands.
+pub fn default_command_runner(executable: &str, args: &[String]) -> Result<(), PrintError> {
     #[cfg(windows)]
     {
-        let mut child = std::process::Command::new(&cmd.executable)
-            .args(&cmd.arguments)
+        if std::env::var("BECOMEIMAGE_DRY_RUN").is_ok() {
+            tracing::info!("Dry-run mode: skipping spawn of {}", executable);
+            return Ok(());
+        }
+
+        let mut child = std::process::Command::new(executable)
+            .args(args)
             .spawn()
-            .map_err(|e| PrintError::ExecutionFailed(format!("Failed to spawn {}: {e}", cmd.executable)))?;
+            .map_err(|e| PrintError::ExecutionFailed(format!("Failed to spawn {}: {e}", executable)))?;
 
         // Detach process or do not block on the wizard
         let _ = child.id();
@@ -151,10 +149,32 @@ pub fn invoke_print_wizard(cmd: &PrintWizardCommand) -> Result<(), PrintError> {
     #[cfg(not(windows))]
     {
         tracing::info!(
-            "Invoking Windows Print Wizard mock: {}",
-            cmd.to_command_line()
+            "Invoking Windows Print Wizard mock: {} {}",
+            executable,
+            args.join(" ")
         );
+        let _ = (executable, args);
     }
 
     Ok(())
+}
+
+/// Launches the Windows Print Wizard using the default system runner.
+pub fn invoke_print_wizard(cmd: &PrintWizardCommand) -> Result<(), PrintError> {
+    invoke_print_wizard_with_runner(cmd, default_command_runner)
+}
+
+/// Launches the Windows Print Wizard with a custom process runner (useful for testing and mocking).
+pub fn invoke_print_wizard_with_runner<F>(
+    cmd: &PrintWizardCommand,
+    runner: F,
+) -> Result<(), PrintError>
+where
+    F: FnOnce(&str, &[String]) -> Result<(), PrintError>,
+{
+    if !cmd.target_file.exists() {
+        return Err(PrintError::FileNotFound(cmd.target_file.clone()));
+    }
+
+    runner(&cmd.executable, &cmd.arguments)
 }
