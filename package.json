@@ -1,0 +1,15 @@
+{
+  "name": "becomeimage",
+  "version": "0.1.0",
+  "description": "High-performance native Windows media viewer and gallery in pure Rust",
+  "private": true,
+  "scripts": {
+    "test": "cargo test --workspace",
+    "check": "cargo clippy --workspace --all-targets",
+    "build": "cargo build --workspace",
+    "build:full": "cargo build --release --workspace && cargo test --release --workspace"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

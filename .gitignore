@@ -1,0 +1,6 @@
+/target/
+node_modules/
+*.redb
+siv_settings.yaml
+crash_reports/
+.DS_Store
