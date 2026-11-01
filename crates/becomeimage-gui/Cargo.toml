@@ -6,5 +6,15 @@ license.workspace = true
 
 [dependencies]
 becomeimage-core = { path = "../becomeimage-core" }
+becomeimage-codecs = { path = "../becomeimage-codecs" }
+becomeimage-audio = { path = "../becomeimage-audio" }
+becomeimage-video = { path = "../becomeimage-video" }
+becomeimage-win = { path = "../becomeimage-win" }
+eframe = { version = "0.31", features = ["default_fonts", "wgpu", "wayland", "x11"] }
 thiserror.workspace = true
 tracing.workspace = true
+parking_lot.workspace = true
+crossbeam-channel.workspace = true
+
+[dev-dependencies]
+tempfile = "3.17"
