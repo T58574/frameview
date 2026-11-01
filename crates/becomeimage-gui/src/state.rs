@@ -1,7 +1,9 @@
+use crate::date_utils::{format_human_date, timestamp_to_year};
+use crate::texture_manager::TextureManager;
 use becomeimage_audio::CarAudioStateMachine;
 use becomeimage_codecs::{
-    scan_directory, ImageDecoder, ImageMetadata, MediaCategory, MediaItem, MetadataExtractor, PreloadBuffer,
-    ThumbnailCache, ThumbnailRecord,
+    scan_directory, ImageDecoder, ImageMetadata, MediaCategory, MediaItem, MetadataExtractor,
+    PreloadBuffer, ThumbnailCache, ThumbnailRecord,
 };
 use becomeimage_core::{PortablePaths, Settings};
 use std::collections::BTreeMap;
@@ -44,6 +46,8 @@ pub struct AppState {
     pub portable_paths: PortablePaths,
     pub preload_buffer: PreloadBuffer,
     pub thumbnail_cache: Option<ThumbnailCache>,
+    pub texture_manager: TextureManager,
+    pub sidebar_open: bool,
     pub show_settings_modal: bool,
     pub car_audio_state: CarAudioStateMachine,
     pub last_interaction: Instant,
@@ -77,6 +81,8 @@ impl AppState {
             portable_paths: paths,
             preload_buffer,
             thumbnail_cache,
+            texture_manager: TextureManager::new(),
+            sidebar_open: true,
             show_settings_modal: false,
             car_audio_state,
             last_interaction: Instant::now(),
@@ -97,10 +103,36 @@ impl AppState {
         state
     }
 
+    pub fn photos_count(&self) -> usize {
+        self.media_items
+            .iter()
+            .filter(|i| i.category == MediaCategory::Image)
+            .count()
+    }
+
+    pub fn videos_count(&self) -> usize {
+        self.media_items
+            .iter()
+            .filter(|i| i.category == MediaCategory::Video)
+            .count()
+    }
+
     pub fn open_directory(&mut self, dir: &Path) {
+        let dir_str = dir.to_string_lossy().to_string();
         self.current_directory = Some(dir.to_path_buf());
-        self.settings.last_directory = Some(dir.to_string_lossy().to_string());
+        self.settings.last_directory = Some(dir_str.clone());
+
+        // Update recent directories list (max 8)
+        self.settings.recent_directories.retain(|d| d != &dir_str);
+        self.settings.recent_directories.insert(0, dir_str);
+        if self.settings.recent_directories.len() > 8 {
+            self.settings.recent_directories.truncate(8);
+        }
+
         let _ = self.settings.save_to(&self.portable_paths.settings_file);
+
+        // Clear GPU textures for old directory
+        self.texture_manager.clear();
 
         self.media_items = scan_directory(dir, self.settings.recursive_scan);
         self.apply_filter_and_grouping();
@@ -122,7 +154,7 @@ impl AppState {
 
     pub fn apply_filter_and_grouping(&mut self) {
         let query = self.search_query.trim().to_lowercase();
-        self.filtered_indices = self
+        let mut indices: Vec<usize> = self
             .media_items
             .iter()
             .enumerate()
@@ -145,11 +177,37 @@ impl AppState {
             })
             .collect();
 
-        // Group into DateGroup by year and day
+        // Sort items according to sort order
+        match self.sort_order {
+            SortOrder::DateDescending => {
+                indices.sort_by(|&a, &b| {
+                    self.media_items[b]
+                        .modified_timestamp_secs
+                        .cmp(&self.media_items[a].modified_timestamp_secs)
+                });
+            }
+            SortOrder::DateAscending => {
+                indices.sort_by(|&a, &b| {
+                    self.media_items[a]
+                        .modified_timestamp_secs
+                        .cmp(&self.media_items[b].modified_timestamp_secs)
+                });
+            }
+            SortOrder::NameAscending => {
+                indices.sort_by(|&a, &b| self.media_items[a].path.cmp(&self.media_items[b].path));
+            }
+            SortOrder::NameDescending => {
+                indices.sort_by(|&a, &b| self.media_items[b].path.cmp(&self.media_items[a].path));
+            }
+        }
+
+        self.filtered_indices = indices;
+
+        // Group into DateGroup by day
         let mut groups_map: BTreeMap<(std::cmp::Reverse<u64>, u32), Vec<usize>> = BTreeMap::new();
         for &idx in &self.filtered_indices {
             let item = &self.media_items[idx];
-            let year = 1970 + (item.modified_timestamp_secs / (365 * 86400)) as u32;
+            let year = timestamp_to_year(item.modified_timestamp_secs);
             let day_epoch = item.modified_timestamp_secs / 86400;
             groups_map
                 .entry((std::cmp::Reverse(day_epoch), year))
@@ -159,14 +217,14 @@ impl AppState {
 
         self.date_groups = groups_map
             .into_iter()
-            .map(|((_rev_day, year), indices)| {
-                let first_idx = indices[0];
+            .map(|((_rev_day, year), group_indices)| {
+                let first_idx = group_indices[0];
                 let item = &self.media_items[first_idx];
-                let date_label = format!("Date group (Year {year}, ~{}s)", item.modified_timestamp_secs);
+                let date_label = format_human_date(item.modified_timestamp_secs);
                 DateGroup {
                     date_label,
                     year,
-                    items: indices,
+                    items: group_indices,
                 }
             })
             .collect();

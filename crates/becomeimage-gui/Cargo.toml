@@ -15,6 +15,7 @@ thiserror.workspace = true
 tracing.workspace = true
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
+rfd = "0.17.2"
 
 [dev-dependencies]
 tempfile = "3.17"

@@ -37,6 +37,8 @@ pub struct Settings {
     pub recursive_scan: bool,
     pub minimize_to_tray_on_close: bool,
     pub last_directory: Option<String>,
+    #[serde(default)]
+    pub recent_directories: Vec<String>,
     pub last_audio_file: Option<String>,
     pub window_width: u32,
     pub window_height: u32,
@@ -53,6 +55,7 @@ impl Default for Settings {
             recursive_scan: false,
             minimize_to_tray_on_close: false,
             last_directory: None,
+            recent_directories: Vec::new(),
             last_audio_file: None,
             window_width: DEFAULT_WINDOW_WIDTH,
             window_height: DEFAULT_WINDOW_HEIGHT,

@@ -1,10 +1,13 @@
 use crate::state::{AppState, ViewMode};
-use crate::theme::apply_fluent_dark_theme;
+use crate::theme::{
+    apply_fluent_dark_theme, FLUENT_ACCENT_BLUE, FLUENT_TEXT_MUTED, FLUENT_TEXT_PRIMARY,
+};
 use crate::views::gallery::render_gallery_view;
 use crate::views::settings_modal::SettingsModalView;
 use crate::views::viewer::render_single_viewer;
 use becomeimage_core::PortablePaths;
-use eframe::egui;
+use eframe::egui::{self, Align, Layout, RichText, Vec2};
+use std::path::PathBuf;
 
 pub struct BecomeImageApp {
     pub state: AppState,
@@ -24,15 +27,142 @@ impl eframe::App for BecomeImageApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         apply_fluent_dark_theme(ctx, self.state.settings.font_size);
 
-        egui::CentralPanel::default().show(ctx, |ui| match self.state.view_mode {
+        // 1. Top Windows 11 Title / Search Bar
+        egui::TopBottomPanel::top("fluent_title_bar")
+            .exact_height(46.0)
+            .show(ctx, |ui| {
+                ui.horizontal_centered(|ui| {
+                    ui.add_space(8.0);
+
+                    // Hamburger sidebar toggle
+                    if ui.button(RichText::new("≡").size(18.0).strong()).clicked() {
+                        self.state.sidebar_open = !self.state.sidebar_open;
+                    }
+
+                    ui.add_space(8.0);
+                    ui.label(RichText::new("📷 Gallery").size(16.0).strong().color(FLUENT_TEXT_PRIMARY));
+
+                    // Centered Search Box matching Windows 11 Photos
+                    let available_center_width = ui.available_width() - 140.0;
+                    ui.add_space((available_center_width * 0.25).max(10.0));
+
+                    ui.label("🔍");
+                    let search_resp = ui.add(
+                        egui::TextEdit::singleline(&mut self.state.search_query)
+                            .hint_text("Search in Gallery...")
+                            .desired_width(280.0),
+                    );
+                    if search_resp.changed() {
+                        self.state.apply_filter_and_grouping();
+                    }
+
+                    // Right side controls
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        if ui.button(RichText::new("⚙ Settings").size(13.0)).clicked() {
+                            self.state.show_settings_modal = true;
+                        }
+
+                        ui.label(
+                            RichText::new(format!("{} items", self.state.media_items.len()))
+                                .size(12.0)
+                                .color(FLUENT_TEXT_MUTED),
+                        );
+                    });
+                });
+            });
+
+        // 2. View Mode handling
+        match self.state.view_mode {
             ViewMode::Gallery => {
-                render_gallery_view(&mut self.state, ui);
+                // Left Fluent Sidebar Panel (when opened)
+                if self.state.sidebar_open {
+                    egui::SidePanel::left("fluent_sidebar")
+                        .exact_width(220.0)
+                        .resizable(false)
+                        .show(ctx, |ui| {
+                            render_sidebar(&mut self.state, ui);
+                        });
+                }
+
+                // Central Gallery Grid
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    render_gallery_view(&mut self.state, ui);
+                });
             }
             ViewMode::SingleViewer(_) => {
-                render_single_viewer(&mut self.state, ui);
+                // Fullscreen Single Media Viewer
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    render_single_viewer(&mut self.state, ui);
+                });
             }
-        });
+        }
 
+        // Settings modal dialog
         self.settings_view.render(&mut self.state, ctx);
     }
+}
+
+fn render_sidebar(state: &mut AppState, ui: &mut egui::Ui) {
+    ui.allocate_ui_with_layout(
+        Vec2::new(ui.available_width(), ui.available_height()),
+        Layout::top_down(Align::Min),
+        |ui| {
+            ui.add_space(10.0);
+
+            // Gallery navigation item (Active)
+            let is_gallery = matches!(state.view_mode, ViewMode::Gallery);
+            if ui.selectable_label(is_gallery, RichText::new("🖼  Gallery").size(14.0)).clicked() {
+                state.close_single_view();
+            }
+
+            // Favorites navigation item
+            let _ = ui.selectable_label(false, RichText::new("♥  Favorites").size(14.0));
+
+            ui.add_space(16.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            ui.label(RichText::new("FOLDERS").size(11.0).strong().color(FLUENT_TEXT_MUTED));
+            ui.add_space(6.0);
+
+            // Currently opened folder
+            if let Some(ref dir) = state.current_directory {
+                let name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("Current Folder");
+                ui.label(RichText::new(format!("📁 {name}")).size(13.0).strong().color(FLUENT_ACCENT_BLUE));
+            } else {
+                ui.label(RichText::new("No folder opened").size(12.0).color(FLUENT_TEXT_MUTED));
+            }
+
+            ui.add_space(12.0);
+
+            // Recent Folders list
+            let mut folder_to_open = None;
+            if !state.settings.recent_directories.is_empty() {
+                ui.label(RichText::new("Recent:").size(11.0).color(FLUENT_TEXT_MUTED));
+                for path_str in &state.settings.recent_directories {
+                    let path = PathBuf::from(path_str);
+                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or(path_str);
+                    if ui.button(format!("📂 {name}")).on_hover_text(path_str).clicked() {
+                        folder_to_open = Some(path);
+                    }
+                }
+            }
+
+            if let Some(folder) = folder_to_open
+                && folder.is_dir()
+            {
+                state.open_directory(&folder);
+            }
+
+            // Pinned bottom Preferences button (properly positioned with space)
+            ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                ui.add_space(12.0);
+                if ui.button(RichText::new("⚙ Preferences").size(13.0)).clicked() {
+                    state.show_settings_modal = true;
+                }
+                ui.separator();
+            });
+        },
+    );
 }

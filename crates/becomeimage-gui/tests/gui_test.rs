@@ -87,3 +87,56 @@ fn direct_file_launch_routes_to_single_viewer() {
         _ => panic!("Expected direct file launch to transition into SingleViewer mode"),
     }
 }
+
+#[test]
+fn human_date_grouping_and_counts() {
+    let dir = tempdir().expect("create temp dir");
+    let paths = PortablePaths::from_base_dir(dir.path().to_path_buf());
+
+    let f1 = dir.path().join("photo.jpg");
+    let f2 = dir.path().join("clip.mp4");
+    fs::write(&f1, b"photo").unwrap();
+    fs::write(&f2, b"clip").unwrap();
+
+    let mut state = AppState::new(paths);
+    state.open_directory(dir.path());
+
+    assert_eq!(state.photos_count(), 1);
+    assert_eq!(state.videos_count(), 1);
+    assert!(!state.date_groups.is_empty());
+
+    let label = &state.date_groups[0].date_label;
+    // Must NOT contain raw debug math
+    assert!(!label.contains("Date group (Year"));
+    assert!(!label.contains("~"));
+    // Must contain month and year
+    assert!(label.contains(", 20") || label.contains(", 19"));
+}
+
+#[test]
+fn sorting_and_recent_directories() {
+    let dir = tempdir().expect("create temp dir");
+    let paths = PortablePaths::from_base_dir(dir.path().to_path_buf());
+
+    let f1 = dir.path().join("zebra.jpg");
+    let f2 = dir.path().join("apple.jpg");
+    fs::write(&f1, b"z").unwrap();
+    fs::write(&f2, b"a").unwrap();
+
+    let mut state = AppState::new(paths);
+    state.open_directory(dir.path());
+
+    // Verify recent directories recorded
+    assert_eq!(state.settings.recent_directories.len(), 1);
+    assert_eq!(state.settings.recent_directories[0], dir.path().to_string_lossy());
+
+    // Sort by name ascending
+    state.sort_order = becomeimage_gui::state::SortOrder::NameAscending;
+    state.apply_filter_and_grouping();
+
+    assert_eq!(state.filtered_indices.len(), 2);
+    let first = &state.media_items[state.filtered_indices[0]];
+    let second = &state.media_items[state.filtered_indices[1]];
+    assert!(first.path.ends_with("apple.jpg"));
+    assert!(second.path.ends_with("zebra.jpg"));
+}
