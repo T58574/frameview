@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 #[derive(Debug)]
 struct PreloadRequest {
@@ -32,9 +33,10 @@ impl PreloadBuffer {
         let worker_thread = thread::spawn(move || {
             while worker_running.load(Ordering::Relaxed) {
                 // Drain requests and only keep the latest
-                let mut latest_request = match receiver.recv() {
+                let mut latest_request = match receiver.recv_timeout(Duration::from_millis(200)) {
                     Ok(req) => req,
-                    Err(_) => break, // Channel disconnected
+                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,
+                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => break,
                 };
 
                 while let Ok(newer) = receiver.try_recv() {
@@ -125,5 +127,8 @@ impl PreloadBuffer {
 impl Drop for PreloadBuffer {
     fn drop(&mut self) {
         self.running.store(false, Ordering::Relaxed);
+        if let Some(handle) = self._worker_thread.take() {
+            let _ = handle.join();
+        }
     }
 }

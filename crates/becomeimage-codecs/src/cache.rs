@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use thiserror::Error;
 
-const THUMBNAIL_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("thumbnails_v1");
+const THUMBNAIL_TABLE: TableDefinition<&str, &[u8]> = TableDefinition::new("thumbnails_v2");
 
 #[derive(Debug, Error)]
 pub enum CacheError {
@@ -56,6 +56,17 @@ impl ThumbnailRecord {
         let orig_width = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
         let orig_height = u32::from_le_bytes(bytes[12..16].try_into().ok()?);
         let rgba8 = bytes[16..].to_vec();
+
+        // Strict validation: payload length MUST match width * height * 4
+        let expected_len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        if rgba8.len() != expected_len {
+            tracing::warn!(
+                "Mismatched thumbnail record: expected {expected_len} bytes for {width}x{height}, found {}",
+                rgba8.len()
+            );
+            return None;
+        }
+
         Some(Self {
             width,
             height,

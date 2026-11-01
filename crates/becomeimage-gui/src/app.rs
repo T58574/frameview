@@ -2,7 +2,7 @@ use crate::state::{AppState, ViewMode};
 use crate::theme::{
     apply_fluent_dark_theme, FLUENT_ACCENT_BLUE, FLUENT_TEXT_MUTED, FLUENT_TEXT_PRIMARY,
 };
-use crate::views::gallery::render_gallery_view;
+use crate::views::gallery::{render_gallery_view, render_timeline_rail};
 use crate::views::settings_modal::SettingsModalView;
 use crate::views::viewer::render_single_viewer;
 use becomeimage_core::PortablePaths;
@@ -25,6 +25,11 @@ impl BecomeImageApp {
 
 impl eframe::App for BecomeImageApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Detect window close request from OS and exit cleanly
+        if ctx.input(|i| i.viewport().close_requested()) {
+            std::process::exit(0);
+        }
+
         apply_fluent_dark_theme(ctx, self.state.settings.font_size);
 
         // 1. Top Windows 11 Title / Search Bar
@@ -85,7 +90,17 @@ impl eframe::App for BecomeImageApp {
                         });
                 }
 
-                // Central Gallery Grid
+                // Right Timeline Rail (when items present)
+                if !self.state.date_groups.is_empty() {
+                    egui::SidePanel::right("fluent_timeline_rail")
+                        .exact_width(45.0)
+                        .resizable(false)
+                        .show(ctx, |ui| {
+                            render_timeline_rail(&mut self.state, ui);
+                        });
+                }
+
+                // Central Gallery Grid (fills remaining space unobstructed!)
                 egui::CentralPanel::default().show(ctx, |ui| {
                     render_gallery_view(&mut self.state, ui);
                 });

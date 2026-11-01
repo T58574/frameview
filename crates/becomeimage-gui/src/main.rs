@@ -34,9 +34,12 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let _result = eframe::run_native(
         "BecomeImage",
         native_options,
         Box::new(|_cc| Ok(Box::new(app))),
-    )
+    );
+
+    // Guaranteed termination of all background worker threads on window close
+    std::process::exit(0);
 }

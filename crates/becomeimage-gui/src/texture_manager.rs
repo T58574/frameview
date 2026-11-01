@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-const MAX_CACHED_TEXTURES: usize = 400;
+const MAX_CACHED_TEXTURES: usize = 120;
 
 #[derive(Default)]
 pub struct TextureManager {
@@ -61,33 +61,33 @@ impl TextureManager {
         if let Some(db) = db_cache
             && let Some(record) = db.get(&item.path, item.modified_timestamp_secs, target_size)
         {
-            let color_image = ColorImage::from_rgba_unmultiplied(
-                [record.width as usize, record.height as usize],
-                &record.rgba8,
-            );
-            let handle = ctx.load_texture(
-                format!("thumb_{}_{}", item.path.display(), target_size),
-                color_image,
-                TextureOptions::LINEAR,
-            );
-            self.prune_if_needed();
-            self.textures.insert(key, (item.modified_timestamp_secs, handle.clone()));
-            return Some(handle);
+            let expected_len = (record.width as usize) * (record.height as usize) * 4;
+            if record.rgba8.len() == expected_len {
+                let color_image = ColorImage::from_rgba_unmultiplied(
+                    [record.width as usize, record.height as usize],
+                    &record.rgba8,
+                );
+                let handle = ctx.load_texture(
+                    format!("thumb_{}_{}", item.path.display(), target_size),
+                    color_image,
+                    TextureOptions::LINEAR,
+                );
+                self.prune_if_needed();
+                self.textures.insert(key, (item.modified_timestamp_secs, handle.clone()));
+                return Some(handle);
+            }
         }
 
-        // On miss: decode media
+        // On miss: decode media with fast downscaling (bounded to target_size)
         match item.category {
             MediaCategory::Image => {
-                if let Ok(decoded) = ImageDecoder::decode_file(&item.path) {
-                    let w = decoded.width.min(target_size);
-                    let h = decoded.height.min(target_size);
-
+                if let Ok(thumb) = ImageDecoder::decode_thumbnail_file(&item.path, target_size) {
                     let record = ThumbnailRecord {
-                        width: w,
-                        height: h,
-                        orig_width: decoded.width,
-                        orig_height: decoded.height,
-                        rgba8: decoded.rgba8.clone(),
+                        width: thumb.width,
+                        height: thumb.height,
+                        orig_width: thumb.width,
+                        orig_height: thumb.height,
+                        rgba8: thumb.rgba8.clone(),
                     };
 
                     // Save to redb cache
@@ -96,8 +96,8 @@ impl TextureManager {
                     }
 
                     let color_image = ColorImage::from_rgba_unmultiplied(
-                        [decoded.width as usize, decoded.height as usize],
-                        &decoded.rgba8,
+                        [thumb.width as usize, thumb.height as usize],
+                        &thumb.rgba8,
                     );
                     let handle = ctx.load_texture(
                         format!("thumb_{}_{}", item.path.display(), target_size),
@@ -110,14 +110,14 @@ impl TextureManager {
                 }
             }
             MediaCategory::Audio => {
-                // If audio has embedded cover art, try to extract it
+                // If audio has embedded cover art, try to extract and downscale it
                 if let Ok(meta) = becomeimage_audio::extract_metadata(&item.path)
                     && let Some(cover) = meta.cover_art
-                    && let Ok(decoded) = ImageDecoder::decode_bytes(&cover.data, None)
+                    && let Ok(thumb) = ImageDecoder::decode_thumbnail_bytes(&cover.data, None, target_size)
                 {
                     let color_image = ColorImage::from_rgba_unmultiplied(
-                        [decoded.width as usize, decoded.height as usize],
-                        &decoded.rgba8,
+                        [thumb.width as usize, thumb.height as usize],
+                        &thumb.rgba8,
                     );
                     let handle = ctx.load_texture(
                         format!("thumb_audio_{}", item.path.display()),

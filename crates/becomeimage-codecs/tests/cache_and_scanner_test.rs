@@ -69,3 +69,17 @@ fn redb_cache_stores_and_retrieves_thumbnails_with_timestamp_invalidation() {
     let stale = cache.get(&test_path, now + 10, 128);
     assert!(stale.is_none(), "Modified file must invalidate cache key");
 }
+
+#[test]
+fn test_rejects_corrupted_record_with_mismatched_byte_length() {
+    // Construct bytes with width=160, height=160, but rgba8 of 10 bytes instead of 102,400
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&160_u32.to_le_bytes());
+    bytes.extend_from_slice(&160_u32.to_le_bytes());
+    bytes.extend_from_slice(&1920_u32.to_le_bytes());
+    bytes.extend_from_slice(&1080_u32.to_le_bytes());
+    bytes.extend_from_slice(&[0_u8; 10]); // Mismatched!
+
+    let parsed = ThumbnailRecord::from_bytes(&bytes);
+    assert!(parsed.is_none(), "Corrupted record with mismatched length must be rejected");
+}
