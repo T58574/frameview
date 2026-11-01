@@ -10,7 +10,7 @@ pub enum CacheError {
     #[error("Database error: {0}")]
     Database(#[from] redb::DatabaseError),
     #[error("Transaction error: {0}")]
-    Transaction(#[from] redb::TransactionError),
+    Transaction(#[from] Box<redb::TransactionError>),
     #[error("Commit error: {0}")]
     Commit(#[from] CommitError),
     #[error("Table error: {0}")]
@@ -19,6 +19,12 @@ pub enum CacheError {
     Storage(#[from] redb::StorageError),
     #[error("Serialization error")]
     Serialization,
+}
+
+impl From<redb::TransactionError> for CacheError {
+    fn from(err: redb::TransactionError) -> Self {
+        Self::Transaction(Box::new(err))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
