@@ -11,6 +11,7 @@ image = { version = "0.25", default-features = false, features = [
 ] }
 parking_lot.workspace = true
 crossbeam-channel.workspace = true
+redb.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
