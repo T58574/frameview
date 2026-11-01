@@ -10,6 +10,24 @@ use std::sync::Arc;
 
 const MAX_CACHED_TEXTURES: usize = 120;
 
+/// Standard quantized thumbnail tier: 256px for items <= 256px.
+pub const THUMBNAIL_TIER_STANDARD: u32 = 256;
+/// Large quantized thumbnail tier: 512px for items > 256px.
+pub const THUMBNAIL_TIER_LARGE: u32 = 512;
+
+/// Quantizes thumbnail requested target size into fixed tiers (256 for <= 256, 512 for larger).
+///
+/// This avoids cache misses and decoding storms when the user smoothly drags
+/// the gallery thumbnail size slider, rendering the loaded texture with GPU bilinear scaling instead.
+#[inline]
+pub fn quantize_thumbnail_size(target_size: u32) -> u32 {
+    if target_size <= THUMBNAIL_TIER_STANDARD {
+        THUMBNAIL_TIER_STANDARD
+    } else {
+        THUMBNAIL_TIER_LARGE
+    }
+}
+
 #[derive(Default)]
 pub struct TextureManager {
     /// Cached textures: (path, size_tag) -> (mtime, TextureHandle)
@@ -41,6 +59,9 @@ impl TextureManager {
     }
 
     /// Retrieves an existing GPU thumbnail texture or decodes & uploads it.
+    ///
+    /// Automatically quantizes `target_size` into fixed tiers (256 or 512) to
+    /// ensure smooth GPU scaling without triggering cache thrashing during slider movement.
     pub fn get_or_load_thumbnail(
         &mut self,
         ctx: &egui::Context,
@@ -48,7 +69,8 @@ impl TextureManager {
         target_size: u32,
         db_cache: &Option<ThumbnailCache>,
     ) -> Option<TextureHandle> {
-        let key = (item.path.clone(), target_size);
+        let quantized_size = quantize_thumbnail_size(target_size);
+        let key = (item.path.clone(), quantized_size);
 
         // Check in-memory GPU texture cache
         if let Some((mtime, handle)) = self.textures.get(&key)
@@ -59,7 +81,7 @@ impl TextureManager {
 
         // Try reading from persistent redb cache
         if let Some(db) = db_cache
-            && let Some(record) = db.get(&item.path, item.modified_timestamp_secs, target_size)
+            && let Some(record) = db.get(&item.path, item.modified_timestamp_secs, quantized_size)
         {
             let expected_len = (record.width as usize) * (record.height as usize) * 4;
             if record.rgba8.len() == expected_len {
@@ -68,7 +90,7 @@ impl TextureManager {
                     &record.rgba8,
                 );
                 let handle = ctx.load_texture(
-                    format!("thumb_{}_{}", item.path.display(), target_size),
+                    format!("thumb_{}_{}", item.path.display(), quantized_size),
                     color_image,
                     TextureOptions::LINEAR,
                 );
@@ -78,10 +100,10 @@ impl TextureManager {
             }
         }
 
-        // On miss: decode media with fast downscaling (bounded to target_size)
+        // On miss: decode media with fast downscaling (bounded to quantized_size)
         match item.category {
             MediaCategory::Image => {
-                if let Ok(thumb) = ImageDecoder::decode_thumbnail_file(&item.path, target_size) {
+                if let Ok(thumb) = ImageDecoder::decode_thumbnail_file(&item.path, quantized_size) {
                     let record = ThumbnailRecord {
                         width: thumb.width,
                         height: thumb.height,
@@ -92,7 +114,7 @@ impl TextureManager {
 
                     // Save to redb cache
                     if let Some(db) = db_cache {
-                        let _ = db.insert(&item.path, item.modified_timestamp_secs, target_size, &record);
+                        let _ = db.insert(&item.path, item.modified_timestamp_secs, quantized_size, &record);
                     }
 
                     let color_image = ColorImage::from_rgba_unmultiplied(
@@ -100,7 +122,7 @@ impl TextureManager {
                         &thumb.rgba8,
                     );
                     let handle = ctx.load_texture(
-                        format!("thumb_{}_{}", item.path.display(), target_size),
+                        format!("thumb_{}_{}", item.path.display(), quantized_size),
                         color_image,
                         TextureOptions::LINEAR,
                     );
@@ -113,14 +135,14 @@ impl TextureManager {
                 // If audio has embedded cover art, try to extract and downscale it
                 if let Ok(meta) = becomeimage_audio::extract_metadata(&item.path)
                     && let Some(cover) = meta.cover_art
-                    && let Ok(thumb) = ImageDecoder::decode_thumbnail_bytes(&cover.data, None, target_size)
+                    && let Ok(thumb) = ImageDecoder::decode_thumbnail_bytes(&cover.data, None, quantized_size)
                 {
                     let color_image = ColorImage::from_rgba_unmultiplied(
                         [thumb.width as usize, thumb.height as usize],
                         &thumb.rgba8,
                     );
                     let handle = ctx.load_texture(
-                        format!("thumb_audio_{}", item.path.display()),
+                        format!("thumb_audio_{}_{}", item.path.display(), quantized_size),
                         color_image,
                         TextureOptions::LINEAR,
                     );
@@ -194,5 +216,21 @@ impl TextureManager {
             pixels,
         };
         ctx.load_texture("badge_solid", color_image, TextureOptions::NEAREST)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_quantize_thumbnail_size_tiers() {
+        assert_eq!(quantize_thumbnail_size(100), 256);
+        assert_eq!(quantize_thumbnail_size(160), 256);
+        assert_eq!(quantize_thumbnail_size(256), 256);
+        assert_eq!(quantize_thumbnail_size(257), 512);
+        assert_eq!(quantize_thumbnail_size(320), 512);
+        assert_eq!(quantize_thumbnail_size(512), 512);
+        assert_eq!(quantize_thumbnail_size(1024), 512);
     }
 }

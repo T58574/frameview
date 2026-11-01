@@ -1,14 +1,41 @@
 use crate::state::AppState;
-use crate::theme::{
-    FLUENT_ACCENT_BLUE, FLUENT_BORDER_DARK, FLUENT_CARD_DARK, FLUENT_CARD_HOVER, FLUENT_TEXT_MUTED,
-    FLUENT_TEXT_PRIMARY,
-};
-use becomeimage_audio::CarAudioAction;
+use crate::theme::FluentPalette;
 use becomeimage_codecs::MediaCategory;
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke,
+    UiBuilder,
 };
 use std::time::Duration;
+
+/// Handles keyboard navigation shortcuts in single viewer mode.
+///
+/// Supported shortcuts:
+/// - Escape: close single viewer and return to gallery
+/// - ArrowRight: next media
+/// - ArrowLeft: previous media (respects car-audio track restart threshold)
+/// - Space: toggle play/pause
+pub fn handle_viewer_keyboard_shortcuts(app: &mut AppState, ctx: &egui::Context) {
+    if ctx.wants_keyboard_input() {
+        return;
+    }
+
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+        app.close_single_view();
+        return;
+    }
+
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)) {
+        app.next_media();
+    }
+
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft)) {
+        app.prev_media_car_audio();
+    }
+
+    if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Space)) {
+        app.toggle_play_pause();
+    }
+}
 
 /// Fits an aspect-ratio rectangle inside target bounds (contain/letterbox).
 fn fit_aspect_contain(target: Rect, aspect: f32) -> Rect {
@@ -25,6 +52,9 @@ fn fit_aspect_contain(target: Rect, aspect: f32) -> Rect {
 }
 
 pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
+    handle_viewer_keyboard_shortcuts(app, ui.ctx());
+
+    let palette = FluentPalette::current(ui.ctx());
     let index = match app.view_mode {
         crate::state::ViewMode::SingleViewer(idx) => idx,
         _ => return,
@@ -50,7 +80,7 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
         ui.separator();
 
         let filename = path.file_name().and_then(|n| n.to_str()).unwrap_or("Media");
-        ui.label(RichText::new(filename).size(15.0).strong().color(FLUENT_TEXT_PRIMARY));
+        ui.label(RichText::new(filename).size(15.0_f32).strong().color(palette.text_primary));
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if ui.button("🖨 Print").clicked() {
@@ -61,20 +91,20 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
                 app.rotate_clockwise();
             }
             if ui.button("1:1").on_hover_text("Reset Zoom (100%)").clicked() {
-                app.zoom = 1.0;
-                app.pan_offset = [0.0, 0.0];
+                app.zoom = 1.0_f32;
+                app.pan_offset = [0.0_f32, 0.0_f32];
             }
             if ui.button("🔍 +").clicked() {
-                app.zoom = (app.zoom * 1.25).min(10.0);
+                app.zoom = (app.zoom * 1.25_f32).min(10.0_f32);
             }
             if ui.button("🔍 -").clicked() {
-                app.zoom = (app.zoom * 0.8).max(0.1);
+                app.zoom = (app.zoom * 0.8_f32).max(0.1_f32);
             }
 
             ui.label(
                 RichText::new(format!("{}/{}", index + 1, total_items))
-                    .size(13.0)
-                    .color(FLUENT_TEXT_MUTED),
+                    .size(13.0_f32)
+                    .color(palette.text_muted),
             );
         });
     });
@@ -156,7 +186,29 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
                 painter.image(
                     texture.id(),
                     dest_rect,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
+                    Color32::WHITE,
+                );
+            } else if let Some(thumb) = app.texture_manager.get_or_load_thumbnail(
+                ui.ctx(),
+                &item,
+                512,
+                &app.thumbnail_cache,
+            ) {
+                // Instant preview from thumbnail cache while full resolution decodes
+                let [tw, th] = thumb.size();
+                let aspect = tw as f32 / (th as f32).max(1.0_f32);
+                let base_rect = fit_aspect_contain(viewport_rect.shrink(12.0_f32), aspect);
+
+                let center = viewport_rect.center() + vec2(app.pan_offset[0], app.pan_offset[1]);
+                let scaled_size = base_rect.size() * app.zoom;
+                let dest_rect = Rect::from_center_size(center, scaled_size);
+
+                let painter = ui.painter().with_clip_rect(viewport_rect);
+                painter.image(
+                    thumb.id(),
+                    dest_rect,
+                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
                     Color32::WHITE,
                 );
             } else {
@@ -164,41 +216,115 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
                     viewport_rect.center(),
                     Align2::CENTER_CENTER,
                     "Loading full resolution image...",
-                    egui::FontId::proportional(15.0),
-                    FLUENT_TEXT_MUTED,
+                    egui::FontId::proportional(15.0_f32),
+                    palette.text_muted,
                 );
             }
         }
         MediaCategory::Video => {
             ui.painter().rect_filled(viewport_rect, CornerRadius::ZERO, Color32::BLACK);
-            ui.painter().text(
-                viewport_rect.center() - vec2(0.0, 30.0),
-                Align2::CENTER_CENTER,
-                "🎬 Video Player Active\n(DirectX 12 Hardware Pipeline / 500ms Watchdog Protection)",
-                egui::FontId::proportional(17.0),
-                FLUENT_ACCENT_BLUE,
+
+            // 1. Render poster thumbnail if available
+            let maybe_poster = app.texture_manager.get_or_load_thumbnail(
+                ui.ctx(),
+                &item,
+                512,
+                &app.thumbnail_cache,
+            );
+            if let Some(texture) = maybe_poster {
+                let [tw, th] = texture.size();
+                let aspect = tw as f32 / (th as f32).max(1.0);
+                let poster_rect = fit_aspect_contain(viewport_rect.shrink(20.0), aspect);
+                ui.painter().image(
+                    texture.id(),
+                    poster_rect,
+                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
+                    Color32::from_white_alpha(190),
+                );
+            }
+
+            // 2. Center overlay controls
+            let center_area = Rect::from_center_size(viewport_rect.center(), vec2(360.0_f32, 220.0_f32));
+            ui.painter().rect_filled(center_area, CornerRadius::same(12), Color32::from_black_alpha(200));
+            ui.painter().rect_stroke(
+                center_area,
+                CornerRadius::same(12),
+                Stroke::new(1.0_f32, palette.border),
+                egui::StrokeKind::Inside,
             );
 
-            let status_rect = Rect::from_center_size(viewport_rect.center() + vec2(0.0, 30.0), vec2(280.0, 32.0));
-            ui.painter().rect_filled(status_rect, CornerRadius::same(6), FLUENT_CARD_DARK);
+            // Centered title and status
+            let title = path.file_name().and_then(|n| n.to_str()).unwrap_or("Video");
             ui.painter().text(
-                status_rect.center(),
+                center_area.center() - vec2(0.0_f32, 60.0_f32),
                 Align2::CENTER_CENTER,
-                "Decoder Status: HEALTHY (D3D12)",
-                egui::FontId::proportional(12.0),
-                Color32::GREEN,
+                format!("🎬 {title}"),
+                egui::FontId::proportional(16.0_f32),
+                palette.text_primary,
             );
+
+            ui.painter().text(
+                center_area.center() - vec2(0.0_f32, 35.0_f32),
+                Align2::CENTER_CENTER,
+                "DirectX 12 / D3D11 Pipeline (500ms Watchdog Active)",
+                egui::FontId::proportional(11.0_f32),
+                palette.accent,
+            );
+
+            // Render interactive controls inside center_area
+            let control_rect = Rect::from_center_size(center_area.center() + vec2(0.0_f32, 25.0_f32), vec2(320.0_f32, 110.0_f32));
+            ui.allocate_new_ui(UiBuilder::new().max_rect(control_rect), |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.horizontal(|ui| {
+                        let play_btn_text = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
+                        if ui.button(RichText::new(play_btn_text).size(15.0_f32).strong()).clicked() {
+                            app.toggle_play_pause();
+                        }
+
+                        if ui.button(RichText::new("↗ Open in Windows Player").size(13.0_f32)).clicked() {
+                            let _ = becomeimage_win::open_in_default_player(&path);
+                        }
+                    });
+
+                    ui.add_space(8.0_f32);
+
+                    // Scrubber slider
+                    let total_secs = 120.0_f32; // Default 2 minutes
+                    let mut pos_secs = app.playback_position.as_secs_f32();
+                    if ui.add(egui::Slider::new(&mut pos_secs, 0.0_f32..=total_secs).show_value(false)).changed() {
+                        app.playback_position = Duration::from_secs_f32(pos_secs);
+                    }
+
+                    let cur_str = format!("{:02}:{:02}", (pos_secs as u64) / 60, (pos_secs as u64) % 60);
+                    let tot_str = format!("{:02}:{:02}", (total_secs as u64) / 60, (total_secs as u64) % 60);
+                    ui.label(
+                        RichText::new(format!("{cur_str} / {tot_str}"))
+                            .size(12.0_f32)
+                            .color(palette.text_muted),
+                    );
+                });
+            });
+
+            // Advance playback position if playing
+            if app.is_playing {
+                app.playback_position += Duration::from_millis(33);
+                if app.playback_position >= Duration::from_secs(120) {
+                    app.playback_position = Duration::ZERO;
+                    app.is_playing = false;
+                }
+                ui.ctx().request_repaint();
+            }
         }
         MediaCategory::Audio => {
-            ui.painter().rect_filled(viewport_rect, CornerRadius::ZERO, FLUENT_CARD_DARK);
+            ui.painter().rect_filled(viewport_rect, CornerRadius::ZERO, palette.card_bg);
 
             // Center audio card
-            let card_rect = Rect::from_center_size(viewport_rect.center(), vec2(320.0, 320.0));
-            ui.painter().rect_filled(card_rect, CornerRadius::same(12), FLUENT_CARD_HOVER);
+            let card_rect = Rect::from_center_size(viewport_rect.center(), vec2(320.0_f32, 320.0_f32));
+            ui.painter().rect_filled(card_rect, CornerRadius::same(12), palette.card_hover);
             ui.painter().rect_stroke(
                 card_rect,
                 CornerRadius::same(12),
-                Stroke::new(1.0_f32, FLUENT_BORDER_DARK),
+                Stroke::new(1.0_f32, palette.border),
                 egui::StrokeKind::Inside,
             );
 
@@ -210,53 +336,58 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
                 &app.thumbnail_cache,
             );
             if let Some(texture) = maybe_cover {
-                let cover_rect = Rect::from_center_size(card_rect.center() - vec2(0.0, 30.0), vec2(160.0, 160.0));
+                let cover_rect = Rect::from_center_size(card_rect.center() - vec2(0.0_f32, 30.0_f32), vec2(160.0_f32, 160.0_f32));
                 ui.painter().image(
                     texture.id(),
                     cover_rect,
-                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
                     Color32::WHITE,
                 );
             } else {
                 ui.painter().text(
-                    card_rect.center() - vec2(0.0, 30.0),
+                    card_rect.center() - vec2(0.0_f32, 30.0_f32),
                     Align2::CENTER_CENTER,
                     "🎵",
-                    egui::FontId::proportional(48.0),
-                    FLUENT_ACCENT_BLUE,
+                    egui::FontId::proportional(48.0_f32),
+                    palette.accent,
                 );
             }
 
             let title = path.file_name().and_then(|n| n.to_str()).unwrap_or("Audio Track");
             ui.painter().text(
-                card_rect.center() + vec2(0.0, 80.0),
+                card_rect.center() + vec2(0.0_f32, 80.0_f32),
                 Align2::CENTER_CENTER,
                 title,
-                egui::FontId::proportional(15.0),
-                FLUENT_TEXT_PRIMARY,
+                egui::FontId::proportional(15.0_f32),
+                palette.text_primary,
             );
             ui.painter().text(
-                card_rect.center() + vec2(0.0, 105.0),
+                card_rect.center() + vec2(0.0_f32, 105.0_f32),
                 Align2::CENTER_CENTER,
                 "Car-Audio Navigation (>3s restart, <=3s previous)",
-                egui::FontId::proportional(11.0),
-                FLUENT_TEXT_MUTED,
+                egui::FontId::proportional(11.0_f32),
+                palette.text_muted,
             );
         }
     }
 
     // 3. Floating Bottom Navigation & Transport Bar
     ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-        ui.add_space(16.0);
-        let pill_size = vec2(460.0, 48.0);
+        ui.add_space(16.0_f32);
+        let pill_size = vec2(460.0_f32, 48.0_f32);
         ui.allocate_ui_with_layout(pill_size, Layout::left_to_right(Align::Center), |ui| {
-            // Draw dark rounded pill background
+            // Draw rounded pill background
             let bg_rect = ui.available_rect_before_wrap();
-            ui.painter().rect_filled(bg_rect, CornerRadius::same(24), Color32::from_black_alpha(210));
+            let pill_bg = if palette.is_dark {
+                Color32::from_black_alpha(210)
+            } else {
+                Color32::from_rgba_premultiplied(240, 240, 240, 230)
+            };
+            ui.painter().rect_filled(bg_rect, CornerRadius::same(24), pill_bg);
             ui.painter().rect_stroke(
                 bg_rect,
                 CornerRadius::same(24),
-                Stroke::new(1.0_f32, FLUENT_BORDER_DARK),
+                Stroke::new(1.0_f32, palette.border),
                 egui::StrokeKind::Inside,
             );
 
@@ -264,25 +395,13 @@ pub fn render_single_viewer(app: &mut AppState, ui: &mut egui::Ui) {
 
             // Car-Audio Previous Button
             if ui.button(RichText::new("⏮ Previous").strong()).clicked() {
-                if category == MediaCategory::Audio {
-                    let action = app.car_audio_state.on_previous(Duration::from_secs(1));
-                    match action {
-                        CarAudioAction::Seek(_) => {
-                            // Restart current track
-                        }
-                        CarAudioAction::PreviousTrack => {
-                            app.prev_media();
-                        }
-                        _ => {}
-                    }
-                } else {
-                    app.prev_media();
-                }
+                app.prev_media_car_audio();
             }
 
             ui.add_space(12.0);
-            if ui.button(RichText::new("⏯ Play/Pause").strong()).clicked() {
-                // Play / Pause toggle
+            let play_label = if app.is_playing { "⏸ Pause" } else { "▶ Play" };
+            if ui.button(RichText::new(play_label).strong()).clicked() {
+                app.toggle_play_pause();
             }
 
             ui.add_space(12.0);

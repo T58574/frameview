@@ -9,7 +9,7 @@ use becomeimage_core::{PortablePaths, Settings};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewMode {
@@ -56,6 +56,8 @@ pub struct AppState {
     pub pan_offset: [f32; 2],
     pub rotation_degrees: i32,
     pub selected_item_metadata: Option<ImageMetadata>,
+    pub is_playing: bool,
+    pub playback_position: Duration,
 }
 
 impl AppState {
@@ -91,6 +93,8 @@ impl AppState {
             pan_offset: [0.0, 0.0],
             rotation_degrees: 0,
             selected_item_metadata: None,
+            is_playing: false,
+            playback_position: Duration::ZERO,
         };
 
         if let Some(ref last_dir) = state.settings.last_directory.clone() {
@@ -238,6 +242,8 @@ impl AppState {
             self.rotation_degrees = 0;
             self.last_interaction = Instant::now();
             self.overlay_visible = true;
+            self.is_playing = false;
+            self.playback_position = Duration::ZERO;
 
             let path = &self.media_items[index].path;
             if let Ok(bytes) = std::fs::read(path) {
@@ -253,12 +259,15 @@ impl AppState {
     pub fn close_single_view(&mut self) {
         self.view_mode = ViewMode::Gallery;
         self.selected_item_metadata = None;
+        self.is_playing = false;
+        self.playback_position = Duration::ZERO;
     }
 
     pub fn next_media(&mut self) {
         if let ViewMode::SingleViewer(curr) = self.view_mode
             && curr + 1 < self.media_items.len()
         {
+            self.playback_position = Duration::ZERO;
             self.open_single_view(curr + 1);
         }
     }
@@ -267,8 +276,43 @@ impl AppState {
         if let ViewMode::SingleViewer(curr) = self.view_mode
             && curr > 0
         {
+            self.playback_position = Duration::ZERO;
             self.open_single_view(curr - 1);
         }
+    }
+
+    /// Toggles play/pause state in the viewer.
+    pub fn toggle_play_pause(&mut self) {
+        self.is_playing = !self.is_playing;
+    }
+
+    /// Moves to the previous media item, respecting automotive car-audio restart semantics.
+    ///
+    /// For audio tracks:
+    /// - If playback position > 3.0s, restarts the current track from 0.0s.
+    /// - If playback position <= 3.0s, jumps to the previous track in the playlist.
+    ///
+    /// For images/videos, always jumps to the previous item.
+    pub fn prev_media_car_audio(&mut self) {
+        if let ViewMode::SingleViewer(curr) = self.view_mode
+            && let Some(item) = self.media_items.get(curr)
+            && item.category == MediaCategory::Audio
+        {
+            let action = self.car_audio_state.on_previous(self.playback_position);
+            match action {
+                becomeimage_audio::CarAudioAction::Seek(pos) => {
+                    self.playback_position = pos;
+                }
+                becomeimage_audio::CarAudioAction::PreviousTrack => {
+                    self.prev_media();
+                    self.playback_position = Duration::ZERO;
+                }
+                _ => {}
+            }
+            return;
+        }
+        self.prev_media();
+        self.playback_position = Duration::ZERO;
     }
 
     pub fn rotate_clockwise(&mut self) {
@@ -276,8 +320,9 @@ impl AppState {
     }
 
     pub fn get_thumbnail_or_load(&self, item: &MediaItem, target_size: u32) -> Option<Arc<ThumbnailRecord>> {
+        let quantized_size = crate::texture_manager::quantize_thumbnail_size(target_size);
         if let Some(ref cache) = self.thumbnail_cache
-            && let Some(record) = cache.get(&item.path, item.modified_timestamp_secs, target_size)
+            && let Some(record) = cache.get(&item.path, item.modified_timestamp_secs, quantized_size)
         {
             return Some(Arc::new(record));
         }
@@ -287,14 +332,14 @@ impl AppState {
             && let Ok(decoded) = ImageDecoder::decode_file(&item.path)
         {
             let record = ThumbnailRecord {
-                width: decoded.width.min(target_size),
-                height: decoded.height.min(target_size),
+                width: decoded.width.min(quantized_size),
+                height: decoded.height.min(quantized_size),
                 orig_width: decoded.width,
                 orig_height: decoded.height,
                 rgba8: decoded.rgba8,
             };
             if let Some(ref cache) = self.thumbnail_cache {
-                let _ = cache.insert(&item.path, item.modified_timestamp_secs, target_size, &record);
+                let _ = cache.insert(&item.path, item.modified_timestamp_secs, quantized_size, &record);
             }
             return Some(Arc::new(record));
         }

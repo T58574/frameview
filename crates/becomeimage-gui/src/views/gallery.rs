@@ -1,8 +1,5 @@
 use crate::state::{AppState, SortOrder};
-use crate::theme::{
-    FLUENT_ACCENT_BLUE, FLUENT_BORDER_DARK, FLUENT_CARD_DARK, FLUENT_CARD_HOVER, FLUENT_TEXT_MUTED,
-    FLUENT_TEXT_PRIMARY,
-};
+use crate::theme::FluentPalette;
 use becomeimage_codecs::MediaCategory;
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Rect, RichText, ScrollArea,
@@ -11,14 +8,14 @@ use eframe::egui::{
 
 /// Fits an aspect-ratio rectangle inside target bounds (letterbox/contain).
 fn fit_aspect_contain(target: Rect, aspect: f32) -> Rect {
-    let target_aspect = target.width() / target.height().max(1.0);
+    let target_aspect = target.width() / target.height().max(1.0_f32);
     if aspect > target_aspect {
-        let h = target.width() / aspect.max(0.01);
-        let y = target.min.y + (target.height() - h) * 0.5;
+        let h = target.width() / aspect.max(0.01_f32);
+        let y = target.min.y + (target.height() - h) * 0.5_f32;
         Rect::from_min_size(pos2(target.min.x, y), vec2(target.width(), h))
     } else {
         let w = target.height() * aspect;
-        let x = target.min.x + (target.width() - w) * 0.5;
+        let x = target.min.x + (target.width() - w) * 0.5_f32;
         Rect::from_min_size(pos2(x, target.min.y), vec2(w, target.height()))
     }
 }
@@ -26,7 +23,7 @@ fn fit_aspect_contain(target: Rect, aspect: f32) -> Rect {
 pub fn render_gallery_view(app: &mut AppState, ui: &mut egui::Ui) {
     // 1. Gallery Content Header (Big headline, counts, and action buttons)
     render_gallery_header(app, ui);
-    ui.add_space(8.0);
+    ui.add_space(8.0_f32);
     ui.separator();
 
     // 2. Full-height Central Grid Scroll Area
@@ -34,21 +31,23 @@ pub fn render_gallery_view(app: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn render_gallery_header(app: &mut AppState, ui: &mut egui::Ui) {
+    let palette = FluentPalette::current(ui.ctx());
+
     ui.horizontal(|ui| {
         // Headline & Counts matching Windows 11 Photos
         ui.vertical(|ui| {
             ui.heading(
                 RichText::new("Gallery")
-                    .size(26.0)
+                    .size(26.0_f32)
                     .strong()
-                    .color(FLUENT_TEXT_PRIMARY),
+                    .color(palette.text_primary),
             );
             let p_count = app.photos_count();
             let v_count = app.videos_count();
             ui.label(
                 RichText::new(format!("{p_count} photos, {v_count} videos"))
-                    .size(13.0)
-                    .color(FLUENT_TEXT_MUTED),
+                    .size(13.0_f32)
+                    .color(palette.text_muted),
             );
         });
 
@@ -65,7 +64,7 @@ fn render_gallery_header(app: &mut AppState, ui: &mut egui::Ui) {
 
             // Grid size adjustment
             ui.add(
-                egui::Slider::new(&mut app.grid_item_size, 100.0..=320.0)
+                egui::Slider::new(&mut app.grid_item_size, 100.0_f32..=320.0_f32)
                     .show_value(false)
                     .text("⊞ Size"),
             );
@@ -91,9 +90,10 @@ fn render_gallery_header(app: &mut AppState, ui: &mut egui::Ui) {
 }
 
 fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
+    let palette = FluentPalette::current(ui.ctx());
     let available_width = ui.available_width();
     let item_size = app.grid_item_size;
-    let columns = ((available_width / (item_size + 10.0)).floor() as usize).max(1);
+    let columns = ((available_width / (item_size + 10.0_f32)).floor() as usize).max(1);
 
     let mut clicked_index = None;
 
@@ -102,14 +102,14 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
         .show(ui, |ui| {
             if app.date_groups.is_empty() {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(80.0);
+                    ui.add_space(80.0_f32);
                     ui.label(
                         RichText::new("No media files found")
-                            .size(18.0)
-                            .color(FLUENT_TEXT_MUTED),
+                            .size(18.0_f32)
+                            .color(palette.text_muted),
                     );
-                    ui.add_space(12.0);
-                    if ui.button(RichText::new("📁 Choose a folder to browse").size(15.0)).clicked()
+                    ui.add_space(12.0_f32);
+                    if ui.button(RichText::new("📁 Choose a folder to browse").size(15.0_f32)).clicked()
                         && let Some(folder) = rfd::FileDialog::new().pick_folder()
                     {
                         app.open_directory(&folder);
@@ -121,19 +121,19 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
             let target_size = item_size as u32;
 
             for group in &app.date_groups {
-                ui.add_space(14.0);
+                ui.add_space(14.0_f32);
                 // Date group heading (e.g. "November 1, 2026")
                 ui.label(
                     RichText::new(&group.date_label)
-                        .size(16.0)
+                        .size(16.0_f32)
                         .strong()
-                        .color(FLUENT_TEXT_PRIMARY),
+                        .color(palette.text_primary),
                 );
-                ui.add_space(6.0);
+                ui.add_space(6.0_f32);
 
                 // Grid of thumbnails
                 egui::Grid::new(format!("grid_{}", group.date_label))
-                    .spacing(Vec2::new(8.0, 8.0))
+                    .spacing(Vec2::new(8.0_f32, 8.0_f32))
                     .show(ui, |ui| {
                         for (row_count, &idx) in group.items.iter().enumerate() {
                             let item = &app.media_items[idx];
@@ -142,17 +142,17 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
 
                             let is_hovered = response.hovered();
                             let bg_color = if is_hovered {
-                                FLUENT_CARD_HOVER
+                                palette.card_hover
                             } else {
-                                FLUENT_CARD_DARK
+                                palette.card_bg
                             };
 
                             // Card background and border
                             ui.painter().rect_filled(rect, CornerRadius::same(6), bg_color);
                             let border_color = if is_hovered {
-                                FLUENT_ACCENT_BLUE
+                                palette.accent
                             } else {
-                                FLUENT_BORDER_DARK
+                                palette.border
                             };
                             ui.painter().rect_stroke(
                                 rect,
@@ -161,23 +161,28 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
                                 egui::StrokeKind::Inside,
                             );
 
-                            // Fetch / upload real GPU thumbnail texture
-                            let maybe_texture = app.texture_manager.get_or_load_thumbnail(
-                                ui.ctx(),
-                                item,
-                                target_size,
-                                &app.thumbnail_cache,
-                            );
+                            // Viewport culling: only fetch/upload texture if card is within visible scroll area
+                            let is_visible = ui.is_rect_visible(rect);
+                            let maybe_texture = if is_visible {
+                                app.texture_manager.get_or_load_thumbnail(
+                                    ui.ctx(),
+                                    item,
+                                    target_size,
+                                    &app.thumbnail_cache,
+                                )
+                            } else {
+                                None
+                            };
 
                             if let Some(texture) = maybe_texture {
                                 let [tw, th] = texture.size();
-                                let aspect = tw as f32 / (th as f32).max(1.0);
-                                let img_rect = fit_aspect_contain(rect.shrink(3.0), aspect);
+                                let aspect = tw as f32 / (th as f32).max(1.0_f32);
+                                let img_rect = fit_aspect_contain(rect.shrink(3.0_f32), aspect);
 
                                 ui.painter().image(
                                     texture.id(),
                                     img_rect,
-                                    Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                    Rect::from_min_max(pos2(0.0_f32, 0.0_f32), pos2(1.0_f32, 1.0_f32)),
                                     Color32::WHITE,
                                 );
                             } else {
@@ -191,8 +196,8 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
                                     rect.center(),
                                     Align2::CENTER_CENTER,
                                     filename,
-                                    egui::FontId::proportional(11.0),
-                                    FLUENT_TEXT_MUTED,
+                                    egui::FontId::proportional(11.0_f32),
+                                    palette.text_muted,
                                 );
                             }
 
@@ -200,8 +205,8 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
                             match item.category {
                                 MediaCategory::Video => {
                                     let badge_rect = Rect::from_min_size(
-                                        pos2(rect.max.x - 44.0, rect.max.y - 20.0),
-                                        vec2(40.0, 16.0),
+                                        pos2(rect.max.x - 44.0_f32, rect.max.y - 20.0_f32),
+                                        vec2(40.0_f32, 16.0_f32),
                                     );
                                     ui.painter().rect_filled(
                                         badge_rect,
@@ -212,14 +217,14 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
                                         badge_rect.center(),
                                         Align2::CENTER_CENTER,
                                         "▶ Video",
-                                        egui::FontId::proportional(9.0),
+                                        egui::FontId::proportional(9.0_f32),
                                         Color32::WHITE,
                                     );
                                 }
                                 MediaCategory::Audio => {
                                     let badge_rect = Rect::from_min_size(
-                                        pos2(rect.max.x - 44.0, rect.max.y - 20.0),
-                                        vec2(40.0, 16.0),
+                                        pos2(rect.max.x - 44.0_f32, rect.max.y - 20.0_f32),
+                                        vec2(40.0_f32, 16.0_f32),
                                     );
                                     ui.painter().rect_filled(
                                         badge_rect,
@@ -230,8 +235,8 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
                                         badge_rect.center(),
                                         Align2::CENTER_CENTER,
                                         "🎵 Audio",
-                                        egui::FontId::proportional(9.0),
-                                        FLUENT_ACCENT_BLUE,
+                                        egui::FontId::proportional(9.0_f32),
+                                        palette.accent,
                                     );
                                 }
                                 MediaCategory::Image => {}
@@ -255,19 +260,21 @@ fn render_main_grid(app: &mut AppState, ui: &mut egui::Ui) {
 }
 
 pub fn render_timeline_rail(app: &mut AppState, ui: &mut egui::Ui) {
+    let palette = FluentPalette::current(ui.ctx());
+
     ui.allocate_ui_with_layout(
         Vec2::new(ui.available_width(), ui.available_height()),
         Layout::top_down(Align::Center),
         |ui| {
-            ui.add_space(16.0);
+            ui.add_space(16.0_f32);
             let mut years: Vec<u32> = app.date_groups.iter().map(|g| g.year).collect();
             years.dedup();
             for year in years {
                 let _ = ui.selectable_label(
                     false,
-                    RichText::new(year.to_string()).size(11.0).color(FLUENT_TEXT_MUTED),
+                    RichText::new(year.to_string()).size(11.0_f32).color(palette.text_muted),
                 );
-                ui.add_space(8.0);
+                ui.add_space(8.0_f32);
             }
         },
     );

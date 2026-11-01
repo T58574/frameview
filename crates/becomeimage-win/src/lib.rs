@@ -21,3 +21,26 @@ pub use registry::{
     validate_hkcu_only,
 };
 pub use tray::{TrayCommand, TrayConfig, TrayEvent, TrayManager, TrayMenuItem};
+
+/// Launches the media file in Windows default system player (e.g. Media Player / VLC).
+pub fn open_in_default_player(path: &std::path::Path) -> Result<(), std::io::Error> {
+    #[cfg(windows)]
+    {
+        let mut child = std::process::Command::new("powershell.exe")
+            .args(&[
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &format!("Start-Process -FilePath '{}'", path.to_string_lossy()),
+            ])
+            .spawn()?;
+        let _ = child.id();
+    }
+    #[cfg(not(windows))]
+    {
+        tracing::info!("Mock opening media in default player: {}", path.display());
+        let _ = path;
+    }
+    Ok(())
+}
